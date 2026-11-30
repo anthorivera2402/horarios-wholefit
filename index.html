@@ -628,7 +628,7 @@ const REF_TODAY = getTodayISO();
 // ═══════════════════════════════════════════════
 // NAVIGATION
 // ═══════════════════════════════════════════════
-const ADMIN_PASS = 'Alidaygaby*2026';
+const ADMIN_PASS = '404513396';
 
 function navigate(page) {
   if (page === 'admin' && !state.adminUnlocked) {
@@ -1391,11 +1391,13 @@ function renderAdmin(container) {
     <button class="view-tab ${tab==='schedule'?'active':''}" onclick="state.adminTab='schedule';renderPage('admin')">Horarios</button>
     <button class="view-tab ${tab==='history'?'active':''}" onclick="state.adminTab='history';renderPage('admin')">Historial</button>
     <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">Empleados</button>
+    <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">Nómina</button>
   </div>`;
 
   if (tab === 'schedule') html += renderAdminSchedule();
   else if (tab === 'history') html += renderAdminHistory();
   else if (tab === 'empleados') html += renderAdminEmpleados();
+  else if (tab === 'nomina') html += renderAdminNomina();
 
   container.innerHTML = html;
 }
@@ -1564,6 +1566,200 @@ function closeModal(e) {
   if (!e || e.target === document.getElementById('modal')) {
     document.getElementById('modal').classList.remove('open');
   }
+}
+
+// ═══════════════════════════════════════════════
+// ADMIN: NÓMINA
+// ═══════════════════════════════════════════════
+function renderAdminNomina() {
+  // ── Estructura salarial ──────────────────────────────────────────
+  const PAYROLL = {
+    B1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+    B2: { cash: 170, euros: 100, extraHour: 5, grupo: 'C' },
+    B3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+    B4: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+    C1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+    C2: { cash: 220, euros: 100, extraHour: 5, grupo: 'B' },
+    C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  };
+
+  // ── Selector de período ──────────────────────────────────────────
+  const selPeriod = state.nominaPeriod || 'nov2';
+  const periods = [
+    { id: 'nov1', label: '1ra quincena — Noviembre (1–15)' },
+    { id: 'nov2', label: '2da quincena — Noviembre (16–30)' },
+    { id: 'dec1', label: '1ra quincena — Diciembre (1–15)' },
+    { id: 'dec2', label: '2da quincena — Diciembre (16–31)' },
+  ];
+
+  let html = `<div class="section-title">💰 Nómina quincenal</div>
+  <div class="date-selector" style="margin-bottom:16px">
+    <select style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border,#ddd);font-size:14px"
+      onchange="state.nominaPeriod=this.value;renderPage('admin')">
+      ${periods.map(p=>`<option value="${p.id}" ${selPeriod===p.id?'selected':''}>${p.label}</option>`).join('')}
+    </select>
+  </div>`;
+
+  // ── Calcular días del período ────────────────────────────────────
+  function getDayInfo(year, month, day) {
+    const date = new Date(year, month - 1, day);
+    return { dow: date.getDay(), iso: `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}` };
+  }
+
+  function isExtraDay(dow, empCode) {
+    // C2 solo tiene extras los viernes (BC cerrado sáb/dom)
+    if (empCode === 'C2') return dow === 5;
+    return dow === 5 || dow === 6 || dow === 0;
+  }
+
+  function isBCOpen(iso, dow) {
+    if (dow === 0 || dow === 6) return false;
+    const sp = SPECIAL_HOURS[iso];
+    if (sp && sp.holiday) return false;
+    if (sp && sp.bc === null) return false;
+    return true;
+  }
+
+  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo
+  function calcEmployeeRange(code, year, month, fromDay, toDay) {
+    let worked = 0, extraDays = 0;
+    const extraDaysList = [];
+
+    for (let d = fromDay; d <= toDay; d++) {
+      const { dow, iso } = getDayInfo(year, month, d);
+
+      let didWork = false;
+
+      // Dayana (C2): BC fijo Lun–Vie, respetando SPECIAL_HOURS
+      if (code === 'C2') {
+        if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
+          const ch = NOVEMBER_HISTORY['C2'][d - 15];
+          didWork = (ch === 'B');
+        } else if (year === 2026 && month === 11 && d === 30) {
+          didWork = isBCOpen(iso, dow);
+        } else {
+          didWork = isBCOpen(iso, dow);
+        }
+      } else {
+        // Resto: historial Nov 15–29, ciclo dinámico desde Nov 30
+        if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
+          const ch = NOVEMBER_HISTORY[code] ? NOVEMBER_HISTORY[code][d - 15] : 'L';
+          didWork = (ch === 'P' || ch === 'B');
+        } else if (year === 2026 && month === 11 && d >= 30) {
+          const sp = SPECIAL_HOURS[iso];
+          if (sp && sp.holiday) { didWork = false; }
+          else { didWork = cycleWorkDay(code, iso); }
+        } else {
+          const sp = SPECIAL_HOURS[iso];
+          if (sp && sp.holiday) { didWork = false; }
+          else { didWork = cycleWorkDay(code, iso); }
+        }
+      }
+
+      if (didWork) {
+        worked++;
+        if (isExtraDay(dow, code)) {
+          extraDays++;
+          const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+          extraDaysList.push(`${d}/${month} ${dayNames[dow]}`);
+        }
+      }
+    }
+    return { worked, extraDays, extraDaysList };
+  }
+
+  // ── Determinar rango del período seleccionado ────────────────────
+  let year, month, fromDay, toDay;
+  if (selPeriod === 'nov1') { year=2026; month=11; fromDay=1;  toDay=15; }
+  if (selPeriod === 'nov2') { year=2026; month=11; fromDay=16; toDay=30; }
+  if (selPeriod === 'dec1') { year=2026; month=12; fromDay=1;  toDay=15; }
+  if (selPeriod === 'dec2') { year=2026; month=12; fromDay=16; toDay=31; }
+
+  const totalDays = toDay - fromDay + 1;
+
+  // ── Colores por empleado ─────────────────────────────────────────
+  const empColors = { B1:'#D97706',B2:'#059669',B3:'#DC2626',B4:'#0F766E',C1:'#7C3AED',C2:'#DB2777',C3:'#0284C7' };
+  const empInitials = { B1:'SU',B2:'MA',B3:'RA',B4:'AR',C1:'WE',C2:'DA',C3:'NA' };
+
+  // ── Totales globales ─────────────────────────────────────────────
+  let totalCash = 0, totalEurosBase = 0, totalEurosExtra = 0;
+
+  const codes = ['B1','B3','B4','C1','C3','C2','B2'];
+  const groups = { A: ['B1','B3','B4','C1','C3'], B: ['C2'], C: ['B2'] };
+  const groupLabels = {
+    A: '👥 Grupo A — $150 cash · 250 € en Bs /mes',
+    B: '👤 Grupo B — $440 cash · 200 € en Bs /mes',
+    C: '👤 Grupo C — $340 cash · 200 € en Bs /mes',
+  };
+
+  // ── Calcular todo primero ────────────────────────────────────────
+  const results = {};
+  for (const code of codes) {
+    const pay = PAYROLL[code];
+    const { worked, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
+    const extraEuros = extraDays * pay.extraHour;
+    results[code] = { worked, extraDays, extraDaysList, extraEuros,
+      cash: pay.cash, eurosBase: pay.euros, eurosTotal: pay.euros + extraEuros };
+    totalCash += pay.cash;
+    totalEurosBase += pay.euros;
+    totalEurosExtra += extraEuros;
+  }
+
+  // ── Renderizar tarjetas por grupo ────────────────────────────────
+  const empNames = {
+    B1:'Susanna Rey', B2:'Maikol Ruiz', B3:'Ray Minda',
+    B4:'Argenis Torreyes', C1:'Wendy Teran', C2:'Dayana Lopez', C3:'Nathaly Socas'
+  };
+  const empRoles = { B1:'Barista',B2:'Barista',B3:'Barista',B4:'Barista',C1:'Cajera',C2:'Cajera',C3:'Cajera' };
+
+  for (const [grp, grpCodes] of Object.entries(groups)) {
+    html += `<div style="font-size:11px;font-weight:600;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 8px">${groupLabels[grp]}</div>`;
+
+    for (const code of grpCodes) {
+      const r = results[code];
+      const color = empColors[code];
+      const initials = empInitials[code];
+      const hasExtras = r.extraDays > 0;
+
+      html += `
+      <div style="background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;margin-bottom:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px">
+          <div style="width:34px;height:34px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials}</div>
+          <div>
+            <div style="font-size:13px;font-weight:600">${empNames[code]} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
+            <div style="font-size:11px;color:#888">${empRoles[code]}</div>
+          </div>
+        </div>
+        <div style="border-top:1px solid var(--border,#e5e7eb);padding:10px 14px">
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Días trabajados</span><span style="font-weight:500">${r.worked} de ${totalDays}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.worked * 10} h</span></div>
+          ${hasExtras ? `
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Días extra (Vie/Sáb/Dom)</span><span style="font-weight:500;color:#b45309">${r.extraDays} día${r.extraDays!==1?'s':''} → ${r.extraDays} h extra</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
+          ` : `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas extra</span><span style="font-weight:500">—</span></div>`}
+          <div style="height:1px;background:var(--border,#e5e7eb);margin:6px 0"></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash quincena</span><span style="font-weight:600">$${r.cash}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs (euros fijo)</span><span style="font-weight:600">${r.eurosBase} €</span></div>
+          ${hasExtras ? `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Extras en Bs</span><span style="font-weight:600;color:#b45309">+${r.extraEuros} €</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:14px;font-weight:700;border-top:1px solid var(--border,#e5e7eb);margin-top:4px"><span>Total en Bs</span><span style="color:#1d4ed8">${r.eurosTotal} €</span></div>
+        </div>
+      </div>`;
+    }
+  }
+
+  // ── Resumen global ───────────────────────────────────────────────
+  html += `
+  <div style="background:var(--bg-secondary,#f8f9fa);border-radius:12px;padding:14px;margin-top:16px">
+    <div style="font-size:13px;font-weight:600;color:#444;margin-bottom:10px">Resumen total a pagar</div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash total (7 empleados activos)</span><span style="font-weight:600">$${totalCash}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs — fijo quincena</span><span style="font-weight:600">${totalEurosBase} €</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">En Bs — extras horas</span><span style="font-weight:600;color:#b45309">+${totalEurosExtra} €</span></div>
+    <div style="height:1px;background:var(--border,#ddd);margin:8px 0"></div>
+    <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span style="color:#1d4ed8">${totalEurosBase + totalEurosExtra} €</span></div>
+    <div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel no incluido — pendiente de incorporar al horario</div>
+  </div>`;
+
+  return html;
 }
 
 // ═══════════════════════════════════════════════
