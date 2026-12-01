@@ -1606,10 +1606,25 @@ function renderAdminNomina() {
     return { dow: date.getDay(), iso: `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}` };
   }
 
-  function isExtraDay(dow, empCode) {
-    // C2 solo tiene extras los viernes (BC cerrado sáb/dom)
-    if (empCode === 'C2') return dow === 5;
-    return dow === 5 || dow === 6 || dow === 0;
+  // ── Reglas especiales diciembre 2026 ────────────────────────────
+  // Días con horario extendido 10am–10pm → +2h extra (cualquier empleado que trabaje)
+  const DEC2026_EXTENDED = new Set([4,5,6,11,12,13,18,19,20,21,22,23]);
+  // Días sin extra: 24 y 31 (horario reducido 10am–5pm, pago completo sin recargo)
+  //                25 (flexible)
+  const DEC2026_NO_EXTRA = new Set([24,25,31]);
+
+  function getExtraHours(year, month, day, dow, empCode) {
+    // Diciembre 2026: reglas especiales
+    if (year === 2026 && month === 12) {
+      if (DEC2026_NO_EXTRA.has(day)) return 0;
+      if (DEC2026_EXTENDED.has(day)) return 2; // horario extendido = +2h
+      // Resto de días de dic: regla normal Vie/Sáb/Dom
+      if (empCode === 'C2') return dow === 5 ? 1 : 0;
+      return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
+    }
+    // Resto de meses: regla estándar
+    if (empCode === 'C2') return dow === 5 ? 1 : 0;
+    return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
   }
 
   function isBCOpen(iso, dow) {
@@ -1622,7 +1637,7 @@ function renderAdminNomina() {
 
   // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
-    let worked = 0, extraDays = 0;
+    let worked = 0, extraHoursTotal = 0;
     const extraDaysList = [];
 
     for (let d = fromDay; d <= toDay; d++) {
@@ -1635,8 +1650,6 @@ function renderAdminNomina() {
         if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
           const ch = NOVEMBER_HISTORY['C2'][d - 15];
           didWork = (ch === 'B');
-        } else if (year === 2026 && month === 11 && d === 30) {
-          didWork = isBCOpen(iso, dow);
         } else {
           didWork = isBCOpen(iso, dow);
         }
@@ -1645,10 +1658,6 @@ function renderAdminNomina() {
         if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
           const ch = NOVEMBER_HISTORY[code] ? NOVEMBER_HISTORY[code][d - 15] : 'L';
           didWork = (ch === 'P' || ch === 'B');
-        } else if (year === 2026 && month === 11 && d >= 30) {
-          const sp = SPECIAL_HOURS[iso];
-          if (sp && sp.holiday) { didWork = false; }
-          else { didWork = cycleWorkDay(code, iso); }
         } else {
           const sp = SPECIAL_HOURS[iso];
           if (sp && sp.holiday) { didWork = false; }
@@ -1658,14 +1667,16 @@ function renderAdminNomina() {
 
       if (didWork) {
         worked++;
-        if (isExtraDay(dow, code)) {
-          extraDays++;
+        const eh = getExtraHours(year, month, d, dow, code);
+        if (eh > 0) {
+          extraHoursTotal += eh;
           const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-          extraDaysList.push(`${d}/${month} ${dayNames[dow]}`);
+          const label = eh === 2 ? `${d}/${month} ${dayNames[dow]}(+2h)` : `${d}/${month} ${dayNames[dow]}`;
+          extraDaysList.push(label);
         }
       }
     }
-    return { worked, extraDays, extraDaysList };
+    return { worked, extraDays: extraHoursTotal, extraDaysList };
   }
 
   // ── Determinar rango del período seleccionado ────────────────────
