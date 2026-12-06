@@ -656,7 +656,7 @@ function countWorkDaysByQuincena(empCode, yearMonth) {
 let state = {
   currentPage: 'home',
   selectedEmployee: null,
-  calViewDate: '2026-11-01',
+  calViewDate: REF_TODAY.slice(0, 7) + '-01',
   calView: 'monthly', // monthly | weekly | daily
   calSelectedDate: null,
   teamFilter: 'all' // all | cajera | barista
@@ -895,7 +895,7 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
 // PAGE: CALENDAR
 // ═══════════════════════════════════════════════
 function renderCalendar(container) {
-  const viewDate = state.calViewDate || '2026-11-01';
+  const viewDate = state.calViewDate || (REF_TODAY.slice(0, 7) + '-01');
   const [year, month] = viewDate.split('-').map(Number);
   const selEmp = state.selectedEmployee;
 
