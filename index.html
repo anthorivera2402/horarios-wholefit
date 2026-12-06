@@ -308,6 +308,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 <div id="page-calendar" class="page"></div>
 <div id="page-team" class="page"></div>
 <div id="page-venues" class="page"></div>
+<div id="page-transport" class="page"></div>
 <div id="page-admin" class="page"></div>
 
 <!-- BOTTOM NAV -->
@@ -327,6 +328,10 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
   <button class="nav-btn" onclick="navigate('venues')" id="nav-venues">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
     Sedes
+  </button>
+  <button class="nav-btn" onclick="navigate('transport')" id="nav-transport">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+    Transporte
   </button>
   <button class="nav-btn" onclick="navigate('admin')" id="nav-admin">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M12 2v2M12 20v2M2 12h2M20 12h2M19.07 19.07l-1.41-1.41M4.93 19.07l1.41-1.41"/></svg>
@@ -735,6 +740,7 @@ function renderPage(page) {
   else if (page === 'calendar') renderCalendar(p);
   else if (page === 'team') renderTeam(p);
   else if (page === 'venues') renderVenues(p);
+  else if (page === 'transport') renderTransportPublic(p);
   else if (page === 'admin') renderAdmin(p);
 }
 
@@ -1465,23 +1471,15 @@ function renderVenues(container) {
 // PAGE: ADMIN
 // ═══════════════════════════════════════════════
 function renderAdmin(container) {
-  const tab = state.adminTab || 'schedule';
+  const tab = state.adminTab || 'empleados';
   let html = `
-  <div class="alert alert-yellow"><span class="alert-icon">ℹ️</span>
-    <p><strong>Modo demostración local</strong><br>Los cambios se guardan en este dispositivo. No se sincronizan entre dispositivos.</p>
-  </div>
-
   <div class="view-tabs">
-    <button class="view-tab ${tab==='schedule'?'active':''}" onclick="state.adminTab='schedule';renderPage('admin')">Horarios</button>
-    <button class="view-tab ${tab==='history'?'active':''}" onclick="state.adminTab='history';renderPage('admin')">Historial</button>
-    <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">Empleados</button>
-    <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">Nómina</button>
+    <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">👥 Empleados</button>
+    <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">💵 Nómina</button>
     <button class="view-tab ${tab==='transporte'?'active':''}" onclick="state.adminTab='transporte';renderPage('admin')">🚗 Transporte</button>
   </div>`;
 
-  if (tab === 'schedule') html += renderAdminSchedule();
-  else if (tab === 'history') html += renderAdminHistory();
-  else if (tab === 'empleados') html += renderAdminEmpleados();
+  if (tab === 'empleados') html += renderAdminEmpleados();
   else if (tab === 'nomina') html += renderAdminNomina();
   else if (tab === 'transporte') html += renderTransporteModule();
 
@@ -1898,25 +1896,83 @@ function getTransportForDay(dateStr) {
   };
 }
 
+// Vista pública de transporte (sin totales de gasto)
+function renderTransportPublic(container) {
+  const today = REF_TODAY;
+  const dateStr = state.pubTransportDate || today;
+  const prev = offsetDate(dateStr, -1);
+  const next = offsetDate(dateStr, 1);
+  const dayLabel = formatDateShort(dateStr);
+  const t = getTransportForDay(dateStr);
+
+  let html = `
+  <div class="section-title">🚗 Transporte del día</div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <button onclick="state.pubTransportDate='${prev}';renderPage('transport')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
+    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${dayLabel}</div>
+    <button onclick="state.pubTransportDate='${next}';renderPage('transport')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
+  </div>`;
+
+  // Miranda card (sin precio)
+  html += `<div style="border-left:4px solid #0F766E;background:var(--surface2);border-radius:12px;padding:14px 16px;margin-bottom:12px">
+    <div style="font-weight:700;font-size:14px;color:#0F766E;margin-bottom:8px">🚉 Estación Parque Miranda</div>`;
+  if (t.miranda.workers.length === 0) {
+    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Ningún barista trabaja este día</div>`;
+  } else {
+    t.miranda.workers.forEach(name => {
+      html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+        <div style="width:32px;height:32px;border-radius:50%;background:#0F766E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">${name.substring(0,2).toUpperCase()}</div>
+        <div>
+          <div style="font-size:13px;font-weight:600">${name}</div>
+          <div style="font-size:11px;color:var(--text-sec)">🕐 Salida: ${t.miranda.closing}</div>
+        </div>
+      </div>`;
+    });
+  }
+  html += `</div>`;
+
+  // Trinidad card (sin precio)
+  html += `<div style="border-left:4px solid #0284C7;background:var(--surface2);border-radius:12px;padding:14px 16px;margin-bottom:12px">
+    <div style="font-weight:700;font-size:14px;color:#0284C7;margin-bottom:8px">📍 La Trinidad · Frente a Damasco</div>`;
+  if (!t.trinidad.works) {
+    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Nathaly no trabaja este día</div>`;
+  } else {
+    html += `<div style="display:flex;align-items:center;gap:8px">
+      <div style="width:32px;height:32px;border-radius:50%;background:#0284C7;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">NA</div>
+      <div>
+        <div style="font-size:13px;font-weight:600">Nathaly Socas</div>
+        <div style="font-size:11px;color:var(--text-sec)">🕐 Salida: ${t.trinidad.closing}</div>
+      </div>
+    </div>`;
+  }
+  html += `</div>`;
+
+  container.innerHTML = html;
+}
+
 function renderTransporteModule() {
   const transportTab = state.transportTab || 'dia';
   let html = `
-  <div style="display:flex;gap:8px;margin-bottom:14px">
+  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
     <button onclick="state.transportTab='dia';renderPage('admin')"
-      style="flex:1;padding:8px;border-radius:8px;border:2px solid ${transportTab==='dia'?'var(--green)':'var(--border)'};background:${transportTab==='dia'?'var(--green)':'none'};color:${transportTab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:13px">
-      📅 Por día
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='dia'?'var(--green)':'var(--border)'};background:${transportTab==='dia'?'var(--green)':'none'};color:${transportTab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📅 Día
     </button>
     <button onclick="state.transportTab='semana';renderPage('admin')"
-      style="flex:1;padding:8px;border-radius:8px;border:2px solid ${transportTab==='semana'?'var(--green)':'var(--border)'};background:${transportTab==='semana'?'var(--green)':'none'};color:${transportTab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:13px">
-      📆 Por semana
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='semana'?'var(--green)':'var(--border)'};background:${transportTab==='semana'?'var(--green)':'none'};color:${transportTab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📆 Semana
+    </button>
+    <button onclick="state.transportTab='mes';renderPage('admin')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='mes'?'var(--green)':'var(--border)'};background:${transportTab==='mes'?'var(--green)':'none'};color:${transportTab==='mes'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      🗓️ Mes
     </button>
   </div>`;
 
-  if (transportTab === 'dia') {
-    html += renderTransporteDia();
-  } else {
-    html += renderTransporteSemana();
-  }
+  if (transportTab === 'dia') html += renderTransporteDia();
+  else if (transportTab === 'semana') html += renderTransporteSemana();
+  else html += renderTransporteMes();
   return html;
 }
 
@@ -2080,6 +2136,96 @@ function renderTransporteSemana() {
     </div>
     <div style="font-weight:800;font-size:22px;color:${weekTotal>0?'#059669':'var(--text-sec)'}">${weekTotal > 0 ? '$' + weekTotal : '—'}</div>
   </div>`;
+
+  return html;
+}
+
+function renderTransporteMes() {
+  const today = REF_TODAY;
+  // Use a year-month string like '2026-12'
+  if (!state.transportMonth) state.transportMonth = today.slice(0,7);
+  const ym = state.transportMonth;
+  const [year, month] = ym.split('-').map(Number);
+
+  const prevMonth = month === 1
+    ? `${year-1}-12`
+    : `${year}-${String(month-1).padStart(2,'0')}`;
+  const nextMonth = month === 12
+    ? `${year+1}-01`
+    : `${year}-${String(month+1).padStart(2,'0')}`;
+
+  const monthNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthLabel = `${monthNames[month-1]} ${year}`;
+
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  let mirandaTotal = 0;
+  let trinidadTotal = 0;
+  let mirandaDays = 0;
+  let trinidadDays = 0;
+
+  const rows = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const t = getTransportForDay(dateStr);
+    if (t.total > 0) {
+      mirandaTotal += t.miranda.cost;
+      trinidadTotal += t.trinidad.cost;
+      if (t.miranda.cost > 0) mirandaDays++;
+      if (t.trinidad.cost > 0) trinidadDays++;
+      rows.push({ dateStr, t });
+    }
+  }
+  const grandTotal = mirandaTotal + trinidadTotal;
+
+  let html = `
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <button onclick="state.transportMonth='${prevMonth}';renderPage('admin')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
+    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${monthLabel}</div>
+    <button onclick="state.transportMonth='${nextMonth}';renderPage('admin')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
+  </div>`;
+
+  // Summary cards
+  html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
+    <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0F766E">
+      <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">Miranda</div>
+      <div style="font-weight:800;font-size:20px;color:#0F766E;margin-top:2px">$${mirandaTotal}</div>
+      <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${mirandaDays} día${mirandaDays!==1?'s':''}</div>
+    </div>
+    <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0284C7">
+      <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">Trinidad</div>
+      <div style="font-weight:800;font-size:20px;color:#0284C7;margin-top:2px">$${trinidadTotal}</div>
+      <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${trinidadDays} día${trinidadDays!==1?'s':''}</div>
+    </div>
+  </div>`;
+
+  // Grand total
+  html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${grandTotal>0?'#059669':'var(--border)'};margin-bottom:14px">
+    <div>
+      <div style="font-weight:700;font-size:15px">💰 Total del mes</div>
+      <div style="font-size:11px;color:var(--text-sec)">${monthLabel}</div>
+    </div>
+    <div style="font-weight:800;font-size:26px;color:${grandTotal>0?'#059669':'var(--text-sec)'}">${grandTotal>0?'$'+grandTotal:'—'}</div>
+  </div>`;
+
+  // Day-by-day breakdown
+  if (rows.length === 0) {
+    html += `<div style="text-align:center;color:var(--text-sec);font-size:13px;padding:20px">Sin gastos de transporte este mes</div>`;
+  } else {
+    html += `<div style="font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Desglose por día</div>`;
+    rows.forEach(({ dateStr, t }) => {
+      const dayName = formatDateShort(dateStr);
+      const groups = [];
+      if (t.miranda.cost > 0) groups.push(`<span style="color:#0F766E">Miranda $${t.miranda.cost}</span>`);
+      if (t.trinidad.cost > 0) groups.push(`<span style="color:#0284C7">Trinidad $${t.trinidad.cost}</span>`);
+      html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;margin-bottom:4px;background:var(--surface2)">
+        <div style="font-size:12px;font-weight:600">${dayName}</div>
+        <div style="display:flex;gap:8px;align-items:center;font-size:12px">${groups.join(' · ')}<span style="font-weight:800;font-size:14px;margin-left:4px">$${t.total}</span></div>
+      </div>`;
+    });
+  }
 
   return html;
 }
