@@ -653,15 +653,6 @@ function countWorkDaysByQuincena(empCode, yearMonth) {
 // ═══════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════
-let state = {
-  currentPage: 'home',
-  selectedEmployee: null,
-  calViewDate: REF_TODAY.slice(0, 7) + '-01',
-  calView: 'monthly', // monthly | weekly | daily
-  calSelectedDate: null,
-  teamFilter: 'all' // all | cajera | barista
-};
-
 // Fecha de hoy en tiempo real (zona horaria local del dispositivo)
 function getTodayISO() {
   const d = new Date();
@@ -671,6 +662,16 @@ function getTodayISO() {
   return `${y}-${m}-${day}`;
 }
 const REF_TODAY = getTodayISO();
+
+// ═══════════════════════════════════════════════
+let state = {
+  currentPage: 'home',
+  selectedEmployee: null,
+  calViewDate: REF_TODAY.slice(0, 7) + '-01',
+  calView: 'monthly', // monthly | weekly | daily
+  calSelectedDate: null,
+  teamFilter: 'all' // all | cajera | barista
+};
 
 // ═══════════════════════════════════════════════
 // NAVIGATION
