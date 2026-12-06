@@ -603,6 +603,53 @@ function countWorkDays(empCode, month) {
     }).length;
 }
 
+// Cuenta días trabajados en un rango de días usando historial + ciclo (misma lógica que nómina)
+function countWorkDaysRange(empCode, year, month, fromDay, toDay) {
+  function isBCOpenLocal(iso, dow) {
+    if (dow === 0 || dow === 6) return false;
+    const sp = SPECIAL_HOURS[iso];
+    if (sp && sp.holiday) return false;
+    if (sp && sp.bc === null) return false;
+    return true;
+  }
+  let count = 0;
+  for (let d = fromDay; d <= toDay; d++) {
+    const iso = `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const date = new Date(year, month - 1, d);
+    const dow = date.getDay();
+    let didWork = false;
+    if (empCode === 'C2') {
+      if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
+        didWork = (NOVEMBER_HISTORY['C2'][d - 15] === 'B');
+      } else {
+        didWork = isBCOpenLocal(iso, dow);
+      }
+    } else {
+      if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
+        const ch = NOVEMBER_HISTORY[empCode] ? NOVEMBER_HISTORY[empCode][d - 15] : 'L';
+        didWork = (ch === 'P' || ch === 'B');
+      } else {
+        const sp = SPECIAL_HOURS[iso];
+        if (sp && sp.holiday) { didWork = false; }
+        else { didWork = cycleWorkDay(empCode, iso); }
+      }
+    }
+    if (didWork) count++;
+  }
+  return count;
+}
+
+// Devuelve { q1, q2 } días trabajados en cada quincena del mes indicado
+function countWorkDaysByQuincena(empCode, yearMonth) {
+  const [year, month] = yearMonth.split('-').map(Number);
+  // Último día del mes
+  const lastDay = new Date(year, month, 0).getDate();
+  const midDay = 15;
+  const q1 = countWorkDaysRange(empCode, year, month, 1, midDay);
+  const q2 = countWorkDaysRange(empCode, year, month, midDay + 1, lastDay);
+  return { q1, q2 };
+}
+
 // ═══════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════
@@ -1298,8 +1345,15 @@ function renderTeam(container) {
     if (filter === 'barista' && emp.role !== 'Barista') return;
 
     const st = getEmployeeStatusOnDate(code, viewDate);
-    const workdays = countWorkDays(code, curMonth);
+    const { q1, q2 } = countWorkDaysByQuincena(code, curMonth);
     const nextWork = nextWorkDay(code, viewDate);
+
+    // Determinar quincena actual según el día de hoy dentro del mes del curMonth
+    const todayDay = parseInt(REF_TODAY.slice(8, 10));
+    const curMonthStr = curMonth; // 'YYYY-MM'
+    const isCurrentMonth = REF_TODAY.startsWith(curMonthStr);
+    const inQ1 = isCurrentMonth ? (todayDay <= 15) : false;
+    const inQ2 = isCurrentMonth ? (todayDay > 15) : false;
 
     let statusBadge = '';
     if (st.status === 'work') statusBadge = `<span class="chip chip-green" style="font-size:9px">Hoy: ${st.sede?.split(' ')[0]}</span>`;
@@ -1307,15 +1361,22 @@ function renderTeam(container) {
     else if (st.status === 'conflict') statusBadge = `<span class="chip chip-red" style="font-size:9px">⚠️ Conflicto</span>`;
     else statusBadge = `<span class="chip chip-gray" style="font-size:9px">Sin info</span>`;
 
+    // Chips de quincena — resalta la actual si es el mes en curso
+    const q1Style = inQ1 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
+    const q2Style = inQ2 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
+
     html += `<div class="team-card" onclick="openEmployeeDetail('${code}')">
       <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
       <div class="team-name">${emp.name}</div>
       <div class="team-role">${emp.role}</div>
       <div class="team-stats">
         ${statusBadge}
-        <span class="chip chip-gray" style="font-size:9px">${workdays} días/${monthLabel}</span>
       </div>
-      <div style="margin-top:8px;font-size:11px;color:var(--text-sec)">
+      <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+        <span class="chip chip-gray" style="font-size:9px;${q1Style}">1–15 ${monthLabel}: ${q1}d</span>
+        <span class="chip chip-gray" style="font-size:9px;${q2Style}">16–fin: ${q2}d</span>
+      </div>
+      <div style="margin-top:6px;font-size:11px;color:var(--text-sec)">
         Próx. jornada: ${nextWork ? formatDateShort(nextWork) : '—'}
       </div>
     </div>`;
