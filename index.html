@@ -347,13 +347,14 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 // DATOS MAESTROS
 // ═══════════════════════════════════════════════
 const EMPLOYEES_BASE = {
-  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV' },
-  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC' },
-  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV' },
-  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706' },
-  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669' },
-  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626' },
-  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E' }
+  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV', ubicacion: 'El Hatillo' },
+  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC',  ubicacion: 'Bello Campo' },
+  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV', ubicacion: 'La Trinidad · Frente a Damasco' },
+  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706', ubicacion: 'Estación Parque Miranda' },
+  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669', ubicacion: 'Estación Parque Miranda' },
+  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626', ubicacion: 'Estación Parque Miranda' },
+  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E', ubicacion: 'Estación Parque Miranda' },
+  SA: { name: 'Samuel Cubero',    role: 'Barista', color: '#6366F1', ubicacion: 'Estación Parque Miranda', pendiente: true }
 };
 // Nombres editables desde localStorage (solo el nombre, el resto no cambia)
 const customNames = JSON.parse(localStorage.getItem('wf_names_4x2') || '{}');
@@ -419,8 +420,8 @@ function cycleWorkDay(code, dateStr) {
   return ((days % 6) + 6) % 6 < 4;
 }
 
-const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija);
-const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija);
+const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
+const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
 
 // Registro del 15 al 29 de noviembre, en el orden de las columnas de la tabla.
 // P = PCV, B = Bello Campo, L = libre.
@@ -1346,9 +1347,9 @@ function renderTeam(container) {
     if (filter === 'cajera' && emp.role !== 'Cajera') return;
     if (filter === 'barista' && emp.role !== 'Barista') return;
 
-    const st = getEmployeeStatusOnDate(code, viewDate);
-    const { q1, q2 } = countWorkDaysByQuincena(code, curMonth);
-    const nextWork = nextWorkDay(code, viewDate);
+    const st = emp.pendiente ? { status: 'off' } : getEmployeeStatusOnDate(code, viewDate);
+    const { q1, q2 } = emp.pendiente ? { q1: 0, q2: 0 } : countWorkDaysByQuincena(code, curMonth);
+    const nextWork = emp.pendiente ? null : nextWorkDay(code, viewDate);
 
     // Determinar quincena actual según el día de hoy dentro del mes del curMonth
     const todayDay = parseInt(REF_TODAY.slice(8, 10));
@@ -1367,21 +1368,41 @@ function renderTeam(container) {
     const q1Style = inQ1 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
     const q2Style = inQ2 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
 
-    html += `<div class="team-card" onclick="openEmployeeDetail('${code}')">
-      <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
-      <div class="team-name">${emp.name}</div>
-      <div class="team-role">${emp.role}</div>
-      <div class="team-stats">
-        ${statusBadge}
-      </div>
-      <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
-        <span class="chip chip-gray" style="font-size:9px;${q1Style}">1–15 ${monthLabel}: ${q1}d</span>
-        <span class="chip chip-gray" style="font-size:9px;${q2Style}">16–fin: ${q2}d</span>
-      </div>
-      <div style="margin-top:6px;font-size:11px;color:var(--text-sec)">
-        Próx. jornada: ${nextWork ? formatDateShort(nextWork) : '—'}
-      </div>
-    </div>`;
+    const totalMes = q1 + q2;
+    const lastDay = new Date(parseInt(curMonth.slice(0,4)), parseInt(curMonth.slice(5,7)), 0).getDate();
+    const ubicacion = emp.ubicacion || '';
+
+    if (emp.pendiente) {
+      // Samuel — sin horario aún
+      html += `<div class="team-card" style="opacity:0.75">
+        <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
+        <div class="team-name">${emp.name}</div>
+        <div class="team-role">${emp.role}</div>
+        <div style="font-size:10px;color:var(--text-sec);margin-top:4px">📍 ${ubicacion}</div>
+        <div class="team-stats" style="margin-top:6px">
+          <span class="chip chip-gray" style="font-size:9px">Por incorporar</span>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:var(--text-sec);font-style:italic">Horario pendiente de asignación</div>
+      </div>`;
+    } else {
+      html += `<div class="team-card" onclick="openEmployeeDetail('${code}')">
+        <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
+        <div class="team-name">${emp.name}</div>
+        <div class="team-role">${emp.role}</div>
+        <div style="font-size:10px;color:var(--text-sec);margin-top:4px">📍 ${ubicacion}</div>
+        <div class="team-stats" style="margin-top:6px">
+          ${statusBadge}
+        </div>
+        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;align-items:center">
+          <span class="chip chip-gray" style="font-size:9px;${q1Style}">1–15 ${monthLabel}: ${q1}d</span>
+          <span class="chip chip-gray" style="font-size:9px;${q2Style}">16–fin: ${q2}d</span>
+          <span class="chip chip-gray" style="font-size:9px;background:#f1f5f9;color:#334155;font-weight:600">Total ${monthLabel}: ${totalMes}d</span>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:var(--text-sec)">
+          Próx. jornada: ${nextWork ? formatDateShort(nextWork) : '—'}
+        </div>
+      </div>`;
+    }
   });
   html += `</div>`;
   container.innerHTML = html;
