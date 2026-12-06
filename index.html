@@ -1329,7 +1329,8 @@ function renderDayCards(dateStr) {
 function renderTeam(container) {
   const filter = state.teamFilter || 'all';
   const viewDate = REF_TODAY;
-  const curMonth = state.calViewDate?.slice(0, 7) || SCHEDULE_START.slice(0, 7);
+  // Siempre usar el mes real de hoy
+  const curMonth = REF_TODAY.slice(0, 7);
   const monthLabel = new Intl.DateTimeFormat('es', { month: 'short' })
     .format(new Date(curMonth + '-01T12:00:00'));
 
