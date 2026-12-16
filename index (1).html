@@ -391,7 +391,8 @@ const SPECIAL_HOURS = {
   '2026-12-23': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', bc: 'Horario especial (horas pendientes de confirmación)' },
   '2026-12-25': { pcv: null, bc: null, holiday: true },
-  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: 'Horario especial (horas pendientes de confirmación)' }
+  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: 'Horario especial (horas pendientes de confirmación)' },
+  '2027-01-01': { pcv: null, bc: null, holiday: true }
 };
 
 // Horarios habituales PCV
@@ -944,7 +945,7 @@ function renderHome(container) {
     if (st.status === 'work') { cardClass = 'status-work'; icon = '✅'; }
     else if (st.status === 'off') { cardClass = 'status-off'; icon = '🌙'; }
     else if (st.status === 'conflict') { cardClass = 'status-conflict'; icon = '⚠️'; }
-    else if (st.status === 'holiday') { cardClass = 'status-holiday'; icon = '🎄'; }
+    else if (st.status === 'holiday') { cardClass = 'status-holiday'; icon = viewDate.endsWith('-01-01') ? '🎆' : '🎄'; }
     else if (st.status === 'no-data' && sched?.noData) { icon = '📋'; }
 
     html += `<div class="status-card ${cardClass}">
@@ -1151,7 +1152,7 @@ function renderMonthly(year, month, selEmp) {
     const isToday = ds === REF_TODAY;
     const todayCls = isToday ? ' chip-today' : '';
     if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?', tip: ds };
-    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄', tip: ds + ' · Feriado' };
+    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl: ds.endsWith('-01-01') ? '🎆' : '🎄', tip: ds + ' · Feriado' };
     const st = getEmployeeStatusOnDate(code, ds);
     const dayNum = String(new Date(ds+'T12:00:00').getDate());
     if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:dayNum, tip: ds + ' · Libre' };
@@ -1311,7 +1312,7 @@ function renderWeekly(fromDate, selEmp) {
     const isToday = ds === REF_TODAY;
     const todayCls = isToday ? ' chip-today' : '';
     if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?' };
-    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄' };
+    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl: ds.endsWith('-01-01') ? '🎆' : '🎄' };
     const st = getEmployeeStatusOnDate(code, ds);
     if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:'L' };
     if (st.status === 'work') {
@@ -1425,7 +1426,7 @@ function renderDayCards(dateStr) {
   const sched = getSchedule(dateStr);
   if (!sched) return `<div class="card-sm"><p style="color:var(--text-sec);font-size:13px">Sin datos para esta fecha.</p></div>`;
   if (sched.noData) return `<div class="card-sm"><p style="color:var(--text-sec);font-size:13px">Sin planificación registrada (1-12 noviembre).</p></div>`;
-  if (sched.holiday) return `<div class="bc-day-wrap" style="text-align:center;padding:24px 16px"><div style="font-size:40px;margin-bottom:10px">🎄</div><p style="font-weight:700;color:var(--red);font-size:15px">Día no laborable</p></div>`;
+  if (sched.holiday) return `<div class="bc-day-wrap" style="text-align:center;padding:24px 16px"><div style="font-size:40px;margin-bottom:10px">${dateStr.endsWith('-01-01') ? '🎆' : '🎄'}</div><p style="font-weight:700;color:var(--red);font-size:15px">Día no laborable</p></div>`;
 
   const pcvH = getPCVHours(dateStr);
   const bcH = getBCHours(dateStr);
