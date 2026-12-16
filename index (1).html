@@ -443,6 +443,12 @@ const NEW_CASHIER_DAY_ONE = {
   C1: '2026-12-15',
   C3: '2026-12-17'
 };
+// Ajuste de cajeras PCV desde el 26 dic 2026 para que Wendy (C1) tenga libres sáb 2 y dom 3 ene 2027 (4x2 exacto sin dejar PCV sin cajera).
+const CASHIER_JAN_START = '2026-12-26';
+const CASHIER_JAN_DAY_ONE = {
+  C1: '2026-12-29',
+  C3: '2026-12-27'
+};
 
 function cycleWorkDay(code, dateStr) {
   if (dateStr < NEW_CYCLE_START) {
@@ -454,7 +460,8 @@ function cycleWorkDay(code, dateStr) {
     const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
     return BARISTA_56_OFF[idx] === 0;
   }
-  const days = Math.round((Date.parse(dateStr) - Date.parse(NEW_CASHIER_DAY_ONE[code])) / DAY_MS);
+  const cashierAnchor = (dateStr >= CASHIER_JAN_START) ? CASHIER_JAN_DAY_ONE[code] : NEW_CASHIER_DAY_ONE[code];
+  const days = Math.round((Date.parse(dateStr) - Date.parse(cashierAnchor)) / DAY_MS);
   return ((days % 6) + 6) % 6 < 4;
 }
 
