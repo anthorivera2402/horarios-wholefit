@@ -389,9 +389,9 @@ const SPECIAL_HOURS = {
   '2026-12-21': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-22': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-23': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
-  '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', bc: 'Horario especial (horas pendientes de confirmación)' },
+  '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
   '2026-12-25': { pcv: null, bc: null, holiday: true },
-  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: 'Horario especial (horas pendientes de confirmación)' },
+  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
   '2027-01-01': { pcv: null, bc: null, holiday: true }
 };
 
@@ -410,7 +410,7 @@ function getPCVHours(dateStr) {
 function getBCHours(dateStr) {
   const dow = new Date(dateStr + 'T12:00:00').getDay();
   const special = SPECIAL_HOURS[dateStr];
-  if (special?.holiday || dow === 0 || dow === 6) return null;
+  if (special?.holiday || special?.bcClosed || dow === 0 || dow === 6) return null;
   return special?.bc || '8:00 a.m. – 6:00 p.m.';
 }
 
@@ -1645,7 +1645,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--blue);font-size:14px;margin-bottom:8px">🏢 Bello Campo Protein Bar</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Vie</span><span class="daily-row-value">8:00 a.m. – 6:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Fin de semana</span><span class="daily-row-value">No opera habitualmente</span></div>
-    <div class="daily-row"><span class="daily-row-label">24/12 y 31/12</span><span class="daily-row-value">Horario especial (pendiente)</span></div>
+    <div class="daily-row"><span class="daily-row-label">24/12 y 31/12</span><span class="daily-row-value">Cerrado (no opera)</span></div>
   </div>`;
 
   container.innerHTML = html;
