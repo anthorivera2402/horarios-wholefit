@@ -497,6 +497,7 @@ function buildSchedule() {
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
   const SHIFT_2_START = '2027-01-01';
+  const NO_LATE_CLOSE_DEC = new Set(['B2', 'B3', 'SA']); // Maikol, Ray y Samuel salen máx. 8:00 p.m. en cierres 10:00 p.m. de dic
   const bcQueue = [...BARISTAS];
   const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
 
@@ -524,12 +525,35 @@ function buildSchedule() {
     // C2 cubre BC en su horario de apertura y descansa los fines de semana.
     const workCashiers = CASHIERS.filter(code => code === 'C2' ? bcOpen : cycleWorkDay(code, dateStr));
     const workBaristas = BARISTAS.filter(code => cycleWorkDay(code, dateStr));
-    const bcBarista = bcOpen ? bcQueue.find(code => workBaristas.includes(code)) : null;
+    const isDec10pm = dateStr >= NEW_CYCLE_START && dateStr < SHIFT_2_START && SPECIAL_HOURS[dateStr]?.pcv === '10:00 a.m. – 10:00 p.m.';
+
+    let bcBarista = bcOpen ? bcQueue.find(code => workBaristas.includes(code)) : null;
+    // En noches navideñas de cierre 10:00 p.m. (dic 2026), asegurar que al menos 1 barista en PCV pueda cerrar a las 10:00 p.m. (Susanna o Argenis)
+    if (bcOpen && isDec10pm && bcBarista) {
+      const remainingPCV = workBaristas.filter(c => c !== bcBarista);
+      if (remainingPCV.every(c => NO_LATE_CLOSE_DEC.has(c))) {
+        const altBC = bcQueue.find(c => workBaristas.includes(c) && NO_LATE_CLOSE_DEC.has(c));
+        if (altBC) bcBarista = altBC;
+      }
+    }
     if (bcBarista) bcQueue.push(...bcQueue.splice(bcQueue.indexOf(bcBarista), 1));
 
     const pcvCArr = workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV');
     const pcvB = workBaristas.filter(code => code !== bcBarista);
     let pcvShifts = null;
+
+    // En noches navideñas de 10:00 p.m. (desde 17 dic): Ray/Maikol/Samuel salen máx. 8:00 p.m. y Susanna/Argenis cubren hasta 10:00 p.m.
+    if (isDec10pm) {
+      pcvShifts = {};
+      pcvB.forEach(c => {
+        pcvShifts[c] = NO_LATE_CLOSE_DEC.has(c)
+          ? { type: 'early_8pm', label: 'Sale 8:00 p.m.', short: '🕗 10–8', compact: '10–8', hours: '10:00 a.m. – 8:00 p.m.' }
+          : { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.' };
+      });
+      pcvCArr.forEach(c => {
+        pcvShifts[c] = { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.' };
+      });
+    }
 
     // A partir del 1 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
     if (dateStr >= SHIFT_2_START) {
@@ -926,7 +950,7 @@ function renderHome(container) {
       html += `<div class="detail-row"><span class="detail-label">Sede</span><span class="detail-value">${st.sede}</span></div>`;
       html += `<div class="detail-row"><span class="detail-label">Cargo</span><span class="detail-value">${emp.role}</span></div>`;
       if (shift) {
-        const shiftIcon = shift.type === 'apertura' ? '☀️ ' : shift.type === 'cierre' ? '🌙 ' : '⏰ ';
+        const shiftIcon = shift.type === 'apertura' ? '☀️ ' : shift.type === 'early_8pm' ? '🕗 ' : (shift.type === 'cierre' || shift.type === 'cierre_10pm') ? '🌙 ' : '⏰ ';
         html += `<div class="detail-row"><span class="detail-label">Turno</span><span class="detail-value">${shiftIcon}${shift.label}</span></div>`;
       }
       if (hours) html += `<div class="detail-row"><span class="detail-label">Horario</span><span class="detail-value">${hours}</span></div>`;
@@ -1367,7 +1391,7 @@ function empBubble(code, shift) {
     : `<span class="bc-badge-rota">Rota</span>`;
   let shiftChip = '';
   if (shift) {
-    const sCls = shift.type === 'apertura' ? 'bc-shift-open' : shift.type === 'cierre' ? 'bc-shift-close' : 'bc-shift-full';
+    const sCls = (shift.type === 'apertura' || shift.type === 'early_8pm') ? 'bc-shift-open' : (shift.type === 'cierre' || shift.type === 'cierre_10pm') ? 'bc-shift-close' : 'bc-shift-full';
     shiftChip = `<span class="bc-shift-chip ${sCls}" title="${shift.label}: ${shift.hours}">${shift.short}</span>`;
   }
   return `<div class="bc-bubble">
@@ -1887,7 +1911,10 @@ function renderAdminNomina() {
     // Diciembre 2026: reglas especiales
     if (year === 2026 && month === 12) {
       if (DEC2026_NO_EXTRA.has(day)) return 0;
-      if (DEC2026_EXTENDED.has(day)) return 2; // horario extendido = +2h
+      if (DEC2026_EXTENDED.has(day)) {
+        if (shift && shift.type === 'early_8pm') return 0; // sale 8:00 p.m. (10 h, sin 2h extra de cierre 10 p.m.)
+        return 2; // horario extendido = +2h
+      }
       // Resto de días de dic: regla normal Vie/Sáb/Dom
       if (empCode === 'C2') return dow === 5 ? 1 : 0;
       return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
@@ -2007,7 +2034,7 @@ function renderAdminNomina() {
 // TRANSPORTE (CC Parque Cerro Verde -> Estación Metro Parque Miranda)
 // ═══════════════════════════════════════════════
 const TRANSPORT_MIRANDA_CODES = ['C3', 'B1', 'B2', 'B3', 'B4', 'SA'];
-const TRANSPORT_FLAT_COST = 10;
+const TRANSPORT_FLAT_COST = 12;
 
 function offsetDate(dateStr, days) {
   const d = new Date(dateStr + 'T12:00:00');
@@ -2051,15 +2078,15 @@ function getTransportForDay(dateStr) {
   eligiblePCV.forEach(code => {
     const shift = sched.pcvShifts?.[code] || null;
     const emp = EMPLOYEES[code] || EMPLOYEES_BASE[code];
-    // A partir de enero 2027, el turno de apertura sale más temprano (5:00 p.m.) y NO cuenta con transporte.
-    if (shift && shift.type === 'apertura') {
+    // Quienes salen más temprano (apertura 5:00 p.m. desde enero 2027, o salida 8:00 p.m. en cierres 10:00 p.m. de dic) NO cuentan con transporte de cierre.
+    if (shift && (shift.type === 'apertura' || shift.type === 'early_8pm')) {
       earlyExit.push({
         code,
         name: emp.name,
         role: emp.role,
         color: emp.color,
         shiftLabel: shift.label,
-        exitHour: '5:00 p.m.'
+        exitHour: shift.type === 'early_8pm' ? '8:00 p.m.' : '5:00 p.m.'
       });
     } else {
       riders.push({
@@ -2268,7 +2295,7 @@ function renderTransporteSemana(showCost, pageKey) {
       <div style="flex:1">
         ${t.riders.length > 0
           ? `<div style="font-size:12px;color:var(--text);font-weight:600">🚉 ${t.riders.map(w => w.name.split(' ')[0]).join(', ')}</div>
-             <div style="font-size:11px;color:var(--text-sec);margin-top:2px">🕐 Cierre ${t.closing}${t.earlyExit.length ? ` · Sin transp. (5 p.m.): ${t.earlyExit.map(w => w.name.split(' ')[0]).join(', ')}` : ''}</div>`
+             <div style="font-size:11px;color:var(--text-sec);margin-top:2px">🕐 Cierre ${t.closing}${t.earlyExit.length ? ` · Sin transp. (${t.earlyExit[0].exitHour}): ${t.earlyExit.map(w => w.name.split(' ')[0]).join(', ')}` : ''}</div>`
           : `<div style="font-size:12px;color:var(--text-sec);font-style:italic">${t.reason || 'Sin transporte'}</div>`}
       </div>
       ${showCost ? `<div style="font-weight:800;font-size:15px;color:${costColor};min-width:28px;text-align:right">${costStr}</div>` : ''}
@@ -2308,6 +2335,8 @@ function renderTransporteMes(showCost) {
 
   let grandTotal = 0;
   let activeDays = 0;
+  let q1Total = 0, q1Days = 0;
+  let q2Total = 0, q2Days = 0;
   const rows = [];
 
   for (let d = 1; d <= daysInMonth; d++) {
@@ -2316,6 +2345,8 @@ function renderTransporteMes(showCost) {
     if (t.riders.length > 0) {
       grandTotal += t.cost;
       activeDays++;
+      if (d <= 15) { q1Total += t.cost; q1Days++; }
+      else { q2Total += t.cost; q2Days++; }
       rows.push({ dateStr, t });
     }
   }
@@ -2334,10 +2365,22 @@ function renderTransporteMes(showCost) {
   </div>`;
 
   if (showCost) {
-    html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${grandTotal>0?'#059669':'var(--border)'};margin-bottom:14px">
+    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0F766E">
+        <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">1ra Quincena (1–15)</div>
+        <div style="font-weight:800;font-size:20px;color:#0F766E;margin-top:2px">${q1Total>0?'$'+q1Total:'—'}</div>
+        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${q1Days} día${q1Days!==1?'s':''} × $${TRANSPORT_FLAT_COST}</div>
+      </div>
+      <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0284C7">
+        <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">2da Quincena (16–${daysInMonth})</div>
+        <div style="font-weight:800;font-size:20px;color:#0284C7;margin-top:2px">${q2Total>0?'$'+q2Total:'—'}</div>
+        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${q2Days} día${q2Days!==1?'s':''} × $${TRANSPORT_FLAT_COST}</div>
+      </div>
+    </div>
+    <div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${grandTotal>0?'#059669':'var(--border)'};margin-bottom:14px">
       <div>
         <div style="font-weight:700;font-size:15px">💰 Total del mes</div>
-        <div style="font-size:11px;color:var(--text-sec)">${monthLabel} · ${activeDays} día${activeDays!==1?'s':''} · Metro Parque Miranda</div>
+        <div style="font-size:11px;color:var(--text-sec)">${monthLabel} · ${activeDays} día${activeDays!==1?'s':''} × $${TRANSPORT_FLAT_COST} · Metro Parque Miranda</div>
       </div>
       <div style="font-weight:800;font-size:26px;color:${grandTotal>0?'#059669':'var(--text-sec)'}">${grandTotal>0?'$'+grandTotal:'—'}</div>
     </div>`;
