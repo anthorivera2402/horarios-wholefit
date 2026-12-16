@@ -282,6 +282,10 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 .bc-role-barista{background:#FEF3C7;color:#92400E}
 .bc-badge-fija{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:8px;font-weight:700;padding:1px 5px;margin-left:2px;vertical-align:middle}
 .bc-badge-rota{display:inline-block;background:#E0F2FE;color:#0369A1;border-radius:8px;font-size:8px;font-weight:700;padding:1px 5px;margin-left:2px;vertical-align:middle}
+.bc-shift-chip{display:inline-block;padding:2px 6px;border-radius:8px;font-size:9px;font-weight:700;margin-left:4px;vertical-align:middle}
+.bc-shift-open{background:#FEF3C7;color:#92400E}
+.bc-shift-close{background:#E0E7FF;color:#3730A3}
+.bc-shift-full{background:#F1F5F9;color:#475569}
 .bc-rest-section{margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,.07)}
 .bc-rest-label{font-size:10px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.3px;margin-bottom:6px}
 .bc-rest-bubbles{display:flex;flex-wrap:wrap;gap:5px}
@@ -308,7 +312,6 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 <div id="page-calendar" class="page"></div>
 <div id="page-team" class="page"></div>
 <div id="page-venues" class="page"></div>
-<div id="page-transport" class="page"></div>
 <div id="page-admin" class="page"></div>
 
 <!-- BOTTOM NAV -->
@@ -329,10 +332,6 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
     Sedes
   </button>
-  <button class="nav-btn" onclick="navigate('transport')" id="nav-transport">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-    Transporte
-  </button>
   <button class="nav-btn" onclick="navigate('admin')" id="nav-admin">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M12 2v2M12 20v2M2 12h2M20 12h2M19.07 19.07l-1.41-1.41M4.93 19.07l1.41-1.41"/></svg>
     Admin
@@ -352,14 +351,13 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 // DATOS MAESTROS
 // ═══════════════════════════════════════════════
 const EMPLOYEES_BASE = {
-  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV', ubicacion: 'El Hatillo' },
-  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC',  ubicacion: 'Bello Campo' },
-  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV', ubicacion: 'La Trinidad · Frente a Damasco' },
-  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706', ubicacion: 'Estación Parque Miranda' },
-  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669', ubicacion: 'Estación Parque Miranda' },
-  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626', ubicacion: 'Estación Parque Miranda' },
-  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E', ubicacion: 'Estación Parque Miranda' },
-  SA: { name: 'Samuel Cubero',    role: 'Barista', color: '#6366F1', ubicacion: 'Estación Parque Miranda', pendiente: true }
+  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV' },
+  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC' },
+  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV' },
+  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706' },
+  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669' },
+  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626' },
+  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E' }
 };
 // Nombres editables desde localStorage (solo el nombre, el resto no cambia)
 const customNames = JSON.parse(localStorage.getItem('wf_names_4x2') || '{}');
@@ -420,13 +418,40 @@ const CYCLE_DAY_ONE = {
   B4: '2026-11-27'
 };
 
+const NEW_CYCLE_START = '2026-12-17';
+// A partir del 17 dic 2026:
+// - Baristas (B1..B4): ciclo de 56 días (7 bloques 4x2 + 2 bloques 5x2) desfasados 14 días.
+//   Garantiza siempre 3 baristas Lun–Vie (2 PCV + 1 BC) y 2 baristas Sáb–Dom (2 PCV), 0 días solos y siempre 2 libres seguidos.
+// - Cajeras PCV (C1, C3): ciclo 4x2 ajustado para que Wendy (C1) libre sáb 19 y dom 20 dic sin dejar PCV sin cajera.
+const BARISTA_56_ANCHOR = '2026-12-14';
+const BARISTA_56_OFF = [5, 5, 4, 4, 4, 4, 4, 4, 4].flatMap(w => [...Array(w).fill(0), 1, 1]);
+const BARISTA_56_SHIFT = {
+  B4: 0,
+  B2: 14,
+  B1: 28,
+  B3: 42
+};
+const NEW_CASHIER_DAY_ONE = {
+  C1: '2026-12-15',
+  C3: '2026-12-17'
+};
+
 function cycleWorkDay(code, dateStr) {
-  const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
+  if (dateStr < NEW_CYCLE_START) {
+    const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
+    return ((days % 6) + 6) % 6 < 4;
+  }
+  if (code in BARISTA_56_SHIFT) {
+    const days = Math.round((Date.parse(dateStr) - Date.parse(BARISTA_56_ANCHOR)) / DAY_MS);
+    const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
+    return BARISTA_56_OFF[idx] === 0;
+  }
+  const days = Math.round((Date.parse(dateStr) - Date.parse(NEW_CASHIER_DAY_ONE[code])) / DAY_MS);
   return ((days % 6) + 6) % 6 < 4;
 }
 
-const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
-const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
+const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija);
+const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija);
 
 // Registro del 15 al 29 de noviembre, en el orden de las columnas de la tabla.
 // P = PCV, B = Bello Campo, L = libre.
@@ -463,7 +488,24 @@ function buildSchedule() {
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
+  const SHIFT_2_START = '2027-01-01';
   const bcQueue = [...BARISTAS];
+  const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
+
+  function getPCVShiftTemplates(dateStr) {
+    const dow = new Date(dateStr + 'T12:00:00').getDay();
+    const isFriSun = (dow === 5 || dow === 6 || dow === 0);
+    return {
+      apertura: { type: 'apertura', label: 'Apertura (8 h)', short: '☀️ 9–5', compact: '9–5', hours: '9:00 a.m. – 5:00 p.m.' },
+      cierre: isFriSun
+        ? { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 12–8', compact: '12–8', hours: '12:00 m. – 8:00 p.m.' }
+        : { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 11–7', compact: '11–7', hours: '11:00 a.m. – 7:00 p.m.' },
+      completo: isFriSun
+        ? { type: 'completo', label: 'Jornada completa', short: '⏰ 9–8', compact: '9–8', hours: '9:00 a.m. – 8:00 p.m.' }
+        : { type: 'completo', label: 'Jornada completa', short: '⏰ 9–7', compact: '9–7', hours: '9:00 a.m. – 7:00 p.m.' }
+    };
+  }
+
   for (let time = Date.parse(ROTATION_START); time <= Date.parse(SCHEDULE_END); time += DAY_MS) {
     const dateStr = new Date(time).toISOString().slice(0, 10);
     if (SPECIAL_HOURS[dateStr]?.holiday) {
@@ -477,19 +519,57 @@ function buildSchedule() {
     const bcBarista = bcOpen ? bcQueue.find(code => workBaristas.includes(code)) : null;
     if (bcBarista) bcQueue.push(...bcQueue.splice(bcQueue.indexOf(bcBarista), 1));
 
+    const pcvCArr = workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV');
+    const pcvB = workBaristas.filter(code => code !== bcBarista);
+    let pcvShifts = null;
+
+    // A partir del 1 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
+    if (dateStr >= SHIFT_2_START) {
+      const tpl = getPCVShiftTemplates(dateStr);
+      pcvShifts = {};
+      if (pcvB.length === 2) {
+        const [a, b] = pcvB;
+        const openB = openBal[a] <= openBal[b] ? a : b;
+        const closeB = openB === a ? b : a;
+        openBal[openB]++;
+        openBal[closeB]--;
+        pcvShifts[openB] = tpl.apertura;
+        pcvShifts[closeB] = tpl.cierre;
+      } else {
+        pcvB.forEach(c => { pcvShifts[c] = tpl.completo; });
+      }
+      if (pcvCArr.length === 2) {
+        const [a, b] = pcvCArr;
+        const openC = openBal[a] <= openBal[b] ? a : b;
+        const closeC = openC === a ? b : a;
+        openBal[openC]++;
+        openBal[closeC]--;
+        pcvShifts[openC] = tpl.apertura;
+        pcvShifts[closeC] = tpl.cierre;
+      } else if (pcvCArr.length === 1) {
+        pcvShifts[pcvCArr[0]] = tpl.completo;
+      }
+    }
+
     schedule[dateStr] = {
-      pcvCArr: workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV'),
-      pcvB: workBaristas.filter(code => code !== bcBarista),
+      pcvCArr,
+      pcvB,
       bcC: bcOpen ? 'C2' : null,
       bcB: bcBarista ? [bcBarista] : [],
       freeC: CASHIERS.filter(code => !workCashiers.includes(code)),
-      freeB: BARISTAS.filter(code => !workBaristas.includes(code))
+      freeB: BARISTAS.filter(code => !workBaristas.includes(code)),
+      ...(pcvShifts ? { pcvShifts } : {})
     };
   }
   return schedule;
 }
 
 const RAW_SCHEDULE = buildSchedule();
+
+function getEmployeeShift(empCode, dateStr) {
+  const sched = getSchedule(dateStr);
+  return sched?.pcvShifts?.[empCode] || null;
+}
 
 // ═══════════════════════════════════════════════
 // MODIFICACIONES (capa separada)
@@ -656,9 +736,6 @@ function countWorkDaysByQuincena(empCode, yearMonth) {
   return { q1, q2 };
 }
 
-// ═══════════════════════════════════════════════
-// STATE
-// ═══════════════════════════════════════════════
 // Fecha de hoy en tiempo real (zona horaria local del dispositivo)
 function getTodayISO() {
   const d = new Date();
@@ -667,17 +744,60 @@ function getTodayISO() {
   const day = String(d.getDate()).padStart(2,'0');
   return `${y}-${m}-${day}`;
 }
-const REF_TODAY = getTodayISO();
 
+function getActiveTodayISO() {
+  const t = getTodayISO();
+  if (t < SCHEDULE_START) return SCHEDULE_START;
+  if (t > SCHEDULE_END) return SCHEDULE_END;
+  return t;
+}
+
+function getCurrentPeriodId(dateStr) {
+  const ds = dateStr || getActiveTodayISO();
+  const ym = ds.slice(0, 7);
+  const day = parseInt(ds.slice(8, 10), 10);
+  return `${ym}-${day <= 15 ? '1' : '2'}`;
+}
+
+let REF_TODAY = getActiveTodayISO();
+
+// ═══════════════════════════════════════════════
+// STATE
 // ═══════════════════════════════════════════════
 let state = {
   currentPage: 'home',
   selectedEmployee: null,
-  calViewDate: REF_TODAY.slice(0, 7) + '-01',
+  homeDate: REF_TODAY,
+  calViewDate: `${REF_TODAY.slice(0, 7)}-01`,
   calView: 'monthly', // monthly | weekly | daily
-  calSelectedDate: null,
+  calSelectedDate: REF_TODAY,
+  adminDate: REF_TODAY,
+  nominaPeriod: getCurrentPeriodId(REF_TODAY),
   teamFilter: 'all' // all | cajera | barista
 };
+
+function syncTodayIfChanged() {
+  const nowToday = getActiveTodayISO();
+  if (nowToday !== REF_TODAY) {
+    const oldMonth = REF_TODAY.slice(0, 7);
+    const oldPeriod = getCurrentPeriodId(REF_TODAY);
+    if (!state.homeDate || state.homeDate === REF_TODAY) state.homeDate = nowToday;
+    if (!state.calSelectedDate || state.calSelectedDate === REF_TODAY) state.calSelectedDate = nowToday;
+    if (!state.calViewDate || state.calViewDate === `${oldMonth}-01`) state.calViewDate = `${nowToday.slice(0, 7)}-01`;
+    if (!state.adminDate || state.adminDate === REF_TODAY) state.adminDate = nowToday;
+    if (!state.nominaPeriod || state.nominaPeriod === oldPeriod) state.nominaPeriod = getCurrentPeriodId(nowToday);
+    REF_TODAY = nowToday;
+    return true;
+  }
+  return false;
+}
+
+window.addEventListener('focus', () => {
+  if (syncTodayIfChanged()) renderPage(state.currentPage);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && syncTodayIfChanged()) renderPage(state.currentPage);
+});
 
 // ═══════════════════════════════════════════════
 // NAVIGATION
@@ -685,6 +805,7 @@ let state = {
 const ADMIN_PASS = '404513396';
 
 function navigate(page) {
+  syncTodayIfChanged();
   if (page === 'admin' && !state.adminUnlocked) {
     showAdminLock();
     return;
@@ -740,7 +861,6 @@ function renderPage(page) {
   else if (page === 'calendar') renderCalendar(p);
   else if (page === 'team') renderTeam(p);
   else if (page === 'venues') renderVenues(p);
-  else if (page === 'transport') renderTransportPublic(p);
   else if (page === 'admin') renderAdmin(p);
 }
 
@@ -791,9 +911,14 @@ function renderHome(container) {
       <div class="status-title">${icon} ${st.label}</div>`;
 
     if (st.status === 'work' && st.sede) {
-      const hours = st.sede.includes('PCV') || st.sede.includes('Cerro') ? getPCVHours(viewDate) : getBCHours(viewDate);
+      const shift = getEmployeeShift(selEmp, viewDate);
+      const hours = shift ? shift.hours : (st.sede.includes('PCV') || st.sede.includes('Cerro') ? getPCVHours(viewDate) : getBCHours(viewDate));
       html += `<div class="detail-row"><span class="detail-label">Sede</span><span class="detail-value">${st.sede}</span></div>`;
       html += `<div class="detail-row"><span class="detail-label">Cargo</span><span class="detail-value">${emp.role}</span></div>`;
+      if (shift) {
+        const shiftIcon = shift.type === 'apertura' ? '☀️ ' : shift.type === 'cierre' ? '🌙 ' : '⏰ ';
+        html += `<div class="detail-row"><span class="detail-label">Turno</span><span class="detail-value">${shiftIcon}${shift.label}</span></div>`;
+      }
       if (hours) html += `<div class="detail-row"><span class="detail-label">Horario</span><span class="detail-value">${hours}</span></div>`;
       if (special?.event) html += `<div class="detail-row"><span class="detail-label">Evento</span><span class="detail-value">🎉 ${special.event}</span></div>`;
 
@@ -882,16 +1007,20 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
     cur.setDate(weekStart.getDate() + i);
     const ds = isoDate(cur.getFullYear(), cur.getMonth()+1, cur.getDate());
     const st = getEmployeeStatusOnDate(empCode, ds);
+    const shift = getEmployeeShift(empCode, ds);
     const isToday = ds === fromDate;
     let dot = '⬜';
     if (st.status === 'work') dot = '<span style="color:var(--green)">●</span>';
     else if (st.status === 'off') dot = '<span style="color:#94A3B8">○</span>';
     else if (st.status === 'conflict') dot = '<span style="color:var(--red)">▲</span>';
     else if (st.status === 'holiday') dot = '<span style="color:#EF4444">✕</span>';
+    const dayInfo = (st.status === 'work' && shift)
+      ? `PCV · ${shift.short}`
+      : (st.status === 'work' && st.sede ? `${st.sede.includes('Cerro') ? 'PCV' : 'BC'}` : st.label);
 
     html += `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:6px;${isToday?'background:var(--green-light);font-weight:600':''}">
       <span style="font-size:12px">${days[i]} ${cur.getDate()}</span>
-      <span style="font-size:11px;color:var(--text-sec)">${st.label}</span>
+      <span style="font-size:11px;color:var(--text-sec)">${dayInfo}</span>
       <span>${dot}</span>
     </div>`;
   }
@@ -903,7 +1032,7 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
 // PAGE: CALENDAR
 // ═══════════════════════════════════════════════
 function renderCalendar(container) {
-  const viewDate = state.calViewDate || (REF_TODAY.slice(0, 7) + '-01');
+  const viewDate = state.calViewDate || `${REF_TODAY.slice(0, 7)}-01`;
   const [year, month] = viewDate.split('-').map(Number);
   const selEmp = state.selectedEmployee;
 
@@ -975,20 +1104,25 @@ function renderMonthly(year, month, selEmp) {
   const daysInMonth = new Date(year, month, 0).getDate();
 
   // Helper chip for monthly view
-  function monthDayChip(code, ds) {
+  function monthDayChip(code, ds, large) {
     const sched = getSchedule(ds);
     const isToday = ds === REF_TODAY;
     const todayCls = isToday ? ' chip-today' : '';
-    if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?' };
-    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄' };
+    if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?', tip: ds };
+    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄', tip: ds + ' · Feriado' };
     const st = getEmployeeStatusOnDate(code, ds);
-    if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:String(new Date(ds+'T12:00:00').getDate()) };
+    const dayNum = String(new Date(ds+'T12:00:00').getDate());
+    if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:dayNum, tip: ds + ' · Libre' };
     if (st.status === 'work') {
       const isBC = st.sede && st.sede.includes('Bello');
-      const lbl = String(new Date(ds+'T12:00:00').getDate());
-      return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl };
+      const shift = getEmployeeShift(code, ds);
+      const lbl = (large && shift)
+        ? `<span>${dayNum}</span><span style="font-size:9px;font-weight:700;opacity:.85;line-height:1">${shift.compact}</span>`
+        : dayNum;
+      const tip = shift ? `${ds} · PCV ${shift.label} (${shift.hours})` : `${ds} · ${st.sede || ''}`;
+      return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl, tip };
     }
-    return { cls:'chip-nd'+todayCls, lbl:String(new Date(ds+'T12:00:00').getDate()) };
+    return { cls:'chip-nd'+todayCls, lbl:dayNum, tip: ds };
   }
 
   // Legend
@@ -1058,8 +1192,8 @@ function renderMonthly(year, month, selEmp) {
     }
     for (let day = 1; day <= daysInMonth; day++) {
       const ds = isoDate(year, month, day);
-      const { cls, lbl } = monthDayChip(code, ds);
-      html += `<div class="${chipCls} ${cls}" onclick="openDayDetail('${ds}')" title="${ds}">${lbl}</div>`;
+      const { cls, lbl, tip } = monthDayChip(code, ds, isLarge);
+      html += `<div class="${chipCls} ${cls}" onclick="openDayDetail('${ds}')" title="${tip}">${lbl}</div>`;
     }
     html += `</div></div>`;
   });
@@ -1111,7 +1245,7 @@ function renderWeekly(fromDate, selEmp) {
     weekDates.push(isoDate(cur.getFullYear(), cur.getMonth()+1, cur.getDate()));
   }
 
-  const dayLabels = ['J','V','S','D','L','M','X'];
+  const dayLabels = ['L','M','X','J','V','S','D'];
 
   let html = `<div class="cal-nav">
     <button onclick="shiftWeek(-1)">‹</button>
@@ -1210,7 +1344,7 @@ function shiftDay(dir) {
 }
 
 // Helper global: render una burbuja de empleado (Bubbles & Chips design)
-function empBubble(code) {
+function empBubble(code, shift) {
   const emp = EMPLOYEES[code];
   if (!emp) return '';
   const initials = emp.name.substring(0,2).toUpperCase();
@@ -1220,11 +1354,16 @@ function empBubble(code) {
   const badge = emp.sedeFija
     ? `<span class="bc-badge-fija">Fija</span>`
     : `<span class="bc-badge-rota">Rota</span>`;
+  let shiftChip = '';
+  if (shift) {
+    const sCls = shift.type === 'apertura' ? 'bc-shift-open' : shift.type === 'cierre' ? 'bc-shift-close' : 'bc-shift-full';
+    shiftChip = `<span class="bc-shift-chip ${sCls}" title="${shift.label}: ${shift.hours}">${shift.short}</span>`;
+  }
   return `<div class="bc-bubble">
     <div class="bc-avatar" style="background:${emp.color}">${initials}</div>
     <div>
       <div class="bc-bubble-name">${emp.name}${badge}</div>
-      <div>${roleChip}</div>
+      <div>${roleChip}${shiftChip}</div>
     </div>
   </div>`;
 }
@@ -1278,11 +1417,11 @@ function renderDayCards(dateStr) {
     </div>`;
 
   if (sched.pcvCArr.length) {
-    html += `<div class="bc-section-label">Cajeras</div><div class="bc-bubbles">${sched.pcvCArr.map(empBubble).join('')}</div>`;
+    html += `<div class="bc-section-label">Cajeras</div><div class="bc-bubbles">${sched.pcvCArr.map(c => empBubble(c, sched.pcvShifts?.[c])).join('')}</div>`;
   }
   if ((sched.pcvB||[]).length) {
     html += `<div class="bc-section-label">Baristas</div><div class="bc-bubbles">`;
-    (sched.pcvB||[]).forEach(c => { html += empBubble(c); });
+    (sched.pcvB||[]).forEach(c => { html += empBubble(c, sched.pcvShifts?.[c]); });
     html += `</div>`;
   }
   if (!sched.pcvCArr.length && !(sched.pcvB||[]).length) {
@@ -1337,7 +1476,6 @@ function renderDayCards(dateStr) {
 function renderTeam(container) {
   const filter = state.teamFilter || 'all';
   const viewDate = REF_TODAY;
-  // Siempre usar el mes real de hoy
   const curMonth = REF_TODAY.slice(0, 7);
   const monthLabel = new Intl.DateTimeFormat('es', { month: 'short' })
     .format(new Date(curMonth + '-01T12:00:00'));
@@ -1353,9 +1491,9 @@ function renderTeam(container) {
     if (filter === 'cajera' && emp.role !== 'Cajera') return;
     if (filter === 'barista' && emp.role !== 'Barista') return;
 
-    const st = emp.pendiente ? { status: 'off' } : getEmployeeStatusOnDate(code, viewDate);
-    const { q1, q2 } = emp.pendiente ? { q1: 0, q2: 0 } : countWorkDaysByQuincena(code, curMonth);
-    const nextWork = emp.pendiente ? null : nextWorkDay(code, viewDate);
+    const st = getEmployeeStatusOnDate(code, viewDate);
+    const { q1, q2 } = countWorkDaysByQuincena(code, curMonth);
+    const nextWork = nextWorkDay(code, viewDate);
 
     // Determinar quincena actual según el día de hoy dentro del mes del curMonth
     const todayDay = parseInt(REF_TODAY.slice(8, 10));
@@ -1374,41 +1512,21 @@ function renderTeam(container) {
     const q1Style = inQ1 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
     const q2Style = inQ2 ? 'background:#d1fae5;color:#065f46;font-weight:600' : 'opacity:0.7';
 
-    const totalMes = q1 + q2;
-    const lastDay = new Date(parseInt(curMonth.slice(0,4)), parseInt(curMonth.slice(5,7)), 0).getDate();
-    const ubicacion = emp.ubicacion || '';
-
-    if (emp.pendiente) {
-      // Samuel — sin horario aún
-      html += `<div class="team-card" style="opacity:0.75">
-        <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
-        <div class="team-name">${emp.name}</div>
-        <div class="team-role">${emp.role}</div>
-        <div style="font-size:10px;color:var(--text-sec);margin-top:4px">📍 ${ubicacion}</div>
-        <div class="team-stats" style="margin-top:6px">
-          <span class="chip chip-gray" style="font-size:9px">Por incorporar</span>
-        </div>
-        <div style="margin-top:6px;font-size:11px;color:var(--text-sec);font-style:italic">Horario pendiente de asignación</div>
-      </div>`;
-    } else {
-      html += `<div class="team-card" onclick="openEmployeeDetail('${code}')">
-        <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
-        <div class="team-name">${emp.name}</div>
-        <div class="team-role">${emp.role}</div>
-        <div style="font-size:10px;color:var(--text-sec);margin-top:4px">📍 ${ubicacion}</div>
-        <div class="team-stats" style="margin-top:6px">
-          ${statusBadge}
-        </div>
-        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;align-items:center">
-          <span class="chip chip-gray" style="font-size:9px;${q1Style}">1–15 ${monthLabel}: ${q1}d</span>
-          <span class="chip chip-gray" style="font-size:9px;${q2Style}">16–fin: ${q2}d</span>
-          <span class="chip chip-gray" style="font-size:9px;background:#f1f5f9;color:#334155;font-weight:600">Total ${monthLabel}: ${totalMes}d</span>
-        </div>
-        <div style="margin-top:6px;font-size:11px;color:var(--text-sec)">
-          Próx. jornada: ${nextWork ? formatDateShort(nextWork) : '—'}
-        </div>
-      </div>`;
-    }
+    html += `<div class="team-card" onclick="openEmployeeDetail('${code}')">
+      <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
+      <div class="team-name">${emp.name}</div>
+      <div class="team-role">${emp.role}</div>
+      <div class="team-stats">
+        ${statusBadge}
+      </div>
+      <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+        <span class="chip chip-gray" style="font-size:9px;${q1Style}">1–15 ${monthLabel}: ${q1}d</span>
+        <span class="chip chip-gray" style="font-size:9px;${q2Style}">16–fin: ${q2}d</span>
+      </div>
+      <div style="margin-top:6px;font-size:11px;color:var(--text-sec)">
+        Próx. jornada: ${nextWork ? formatDateShort(nextWork) : '—'}
+      </div>
+    </div>`;
   });
   html += `</div>`;
   container.innerHTML = html;
@@ -1455,6 +1573,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--green-dark);font-size:14px;margin-bottom:8px">🌳 Parque Cerro Verde</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Jue</span><span class="daily-row-value">9:00 a.m. – 7:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Vie–Dom</span><span class="daily-row-value">9:00 a.m. – 8:00 p.m.</span></div>
+    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (Ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
     <div class="daily-row"><span class="daily-row-label">Navideño</span><span class="daily-row-value">10:00 a.m. – 10:00 p.m.</span></div>
   </div>
   <div class="card">
@@ -1471,17 +1590,23 @@ function renderVenues(container) {
 // PAGE: ADMIN
 // ═══════════════════════════════════════════════
 function renderAdmin(container) {
-  const tab = state.adminTab || 'empleados';
+  const tab = state.adminTab || 'schedule';
   let html = `
+  <div class="alert alert-yellow"><span class="alert-icon">ℹ️</span>
+    <p><strong>Modo demostración local</strong><br>Los cambios se guardan en este dispositivo. No se sincronizan entre dispositivos.</p>
+  </div>
+
   <div class="view-tabs">
-    <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">👥 Empleados</button>
-    <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">💵 Nómina</button>
-    <button class="view-tab ${tab==='transporte'?'active':''}" onclick="state.adminTab='transporte';renderPage('admin')">🚗 Transporte</button>
+    <button class="view-tab ${tab==='schedule'?'active':''}" onclick="state.adminTab='schedule';renderPage('admin')">Horarios</button>
+    <button class="view-tab ${tab==='history'?'active':''}" onclick="state.adminTab='history';renderPage('admin')">Historial</button>
+    <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">Empleados</button>
+    <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">Nómina</button>
   </div>`;
 
-  if (tab === 'empleados') html += renderAdminEmpleados();
+  if (tab === 'schedule') html += renderAdminSchedule();
+  else if (tab === 'history') html += renderAdminHistory();
+  else if (tab === 'empleados') html += renderAdminEmpleados();
   else if (tab === 'nomina') html += renderAdminNomina();
-  else if (tab === 'transporte') html += renderTransporteModule();
 
   container.innerHTML = html;
 }
@@ -1508,13 +1633,17 @@ function renderAdminSchedule() {
   }
 
   const source = selDate >= ROTATION_START ? 'Horario programado' : 'Registro';
+  const fmtPCV = (codes) => (codes || []).map(c => {
+    const sh = sched.pcvShifts?.[c];
+    return `${empName(c)} (${c})${sh ? ` · ${sh.short}` : ''}`;
+  }).join(', ') || '—';
   html += `<div class="card">
     <div class="section-title" style="font-size:13px">📌 ${formatDate(selDate)}</div>
     <table class="admin-table">
       <thead><tr><th>Campo</th><th>Valor actual</th><th>Fuente</th></tr></thead>
       <tbody>
-        <tr><td>PCV – Cajera</td><td>${nameList(sched.pcvCArr)}</td><td>${source}</td></tr>
-        <tr><td>PCV – Baristas</td><td>${(sched.pcvB||[]).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
+        <tr><td>PCV – Cajera</td><td>${fmtPCV(sched.pcvCArr)}</td><td>${source}</td></tr>
+        <tr><td>PCV – Baristas</td><td>${fmtPCV(sched.pcvB)}</td><td>${source}</td></tr>
         <tr><td>BC – Cajera(s)</td><td>${(sched.bcCArr||(sched.bcC?[sched.bcC]:[])).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>BC – Barista</td><td>${(sched.bcB||[]).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>Libres (C)</td><td>${(sched.freeC||[]).map(c=>empName(c)).join(', ')||'—'}</td><td>${source}</td></tr>
@@ -1667,21 +1796,34 @@ function renderAdminNomina() {
     C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
   };
 
-  // ── Selector de período ──────────────────────────────────────────
-  const selPeriod = state.nominaPeriod || 'nov2';
-  const periods = [
-    { id: 'nov1', label: '1ra quincena — Noviembre (1–15)' },
-    { id: 'nov2', label: '2da quincena — Noviembre (16–30)' },
-    { id: 'dec1', label: '1ra quincena — Diciembre (1–15)' },
-    { id: 'dec2', label: '2da quincena — Diciembre (16–31)' },
-  ];
+  // ── Generar todas las quincenas desde Nov 2026 hasta Dic 2027 ────
+  const monthNames = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const periods = [];
+  const startY = Number(SCHEDULE_START.slice(0, 4)), startM = Number(SCHEDULE_START.slice(5, 7));
+  const endY = Number(SCHEDULE_END.slice(0, 4)), endM = Number(SCHEDULE_END.slice(5, 7));
+  for (let y = startY; y <= endY; y++) {
+    const mFrom = (y === startY) ? startM : 1;
+    const mTo = (y === endY) ? endM : 12;
+    for (let m = mFrom; m <= mTo; m++) {
+      const mm = String(m).padStart(2, '0');
+      const lastDay = new Date(y, m, 0).getDate();
+      periods.push({ id: `${y}-${mm}-1`, year: y, month: m, fromDay: 1,  toDay: 15,      label: `1ra quincena — ${monthNames[m]} ${y} (1–15)` });
+      periods.push({ id: `${y}-${mm}-2`, year: y, month: m, fromDay: 16, toDay: lastDay, label: `2da quincena — ${monthNames[m]} ${y} (16–${lastDay})` });
+    }
+  }
+
+  const currentPeriodId = getCurrentPeriodId(REF_TODAY);
+  const validSel = periods.find(p => p.id === state.nominaPeriod) ? state.nominaPeriod : currentPeriodId;
+  state.nominaPeriod = validSel;
+  const activePeriod = periods.find(p => p.id === validSel) || periods[0];
 
   let html = `<div class="section-title">💰 Nómina quincenal</div>
   <div class="date-selector" style="margin-bottom:16px">
     <select style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border,#ddd);font-size:14px"
       onchange="state.nominaPeriod=this.value;renderPage('admin')">
-      ${periods.map(p=>`<option value="${p.id}" ${selPeriod===p.id?'selected':''}>${p.label}</option>`).join('')}
+      ${periods.map(p=>`<option value="${p.id}" ${activePeriod.id===p.id?'selected':''}>${p.label}</option>`).join('')}
     </select>
+    <button class="btn btn-green" onclick="state.nominaPeriod=getCurrentPeriodId(REF_TODAY);renderPage('admin')">Actual</button>
   </div>`;
 
   // ── Calcular días del período ────────────────────────────────────
@@ -1697,7 +1839,14 @@ function renderAdminNomina() {
   //                25 (flexible)
   const DEC2026_NO_EXTRA = new Set([24,25,31]);
 
-  function getExtraHours(year, month, day, dow, empCode) {
+  function getExtraHours(year, month, day, dow, empCode, shift) {
+    // Desde enero 2027: en turnos de 8 h (Apertura/Cierre en PCV) no hay horas extra
+    if (year >= 2027) {
+      if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
+      if (shift && shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
+      // BC (Dayana C2 o barista cubriendo BC Lun–Vie)
+      return dow === 5 ? 1 : 0;
+    }
     // Diciembre 2026: reglas especiales
     if (year === 2026 && month === 12) {
       if (DEC2026_NO_EXTRA.has(day)) return 0;
@@ -1706,7 +1855,7 @@ function renderAdminNomina() {
       if (empCode === 'C2') return dow === 5 ? 1 : 0;
       return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
     }
-    // Resto de meses: regla estándar
+    // Resto de meses 2026: regla estándar
     if (empCode === 'C2') return dow === 5 ? 1 : 0;
     return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
   }
@@ -1719,9 +1868,9 @@ function renderAdminNomina() {
     return true;
   }
 
-  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo
+  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo + turnos 2027
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
-    let worked = 0, extraHoursTotal = 0;
+    let worked = 0, totalHours = 0, extraHoursTotal = 0;
     const extraDaysList = [];
 
     for (let d = fromDay; d <= toDay; d++) {
@@ -1751,7 +1900,10 @@ function renderAdminNomina() {
 
       if (didWork) {
         worked++;
-        const eh = getExtraHours(year, month, d, dow, code);
+        const shift = getEmployeeShift(code, iso);
+        const dayHours = (year >= 2027 && shift && (shift.type === 'apertura' || shift.type === 'cierre')) ? 8 : 10;
+        totalHours += dayHours;
+        const eh = getExtraHours(year, month, d, dow, code, shift);
         if (eh > 0) {
           extraHoursTotal += eh;
           const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -1760,21 +1912,12 @@ function renderAdminNomina() {
         }
       }
     }
-    return { worked, extraDays: extraHoursTotal, extraDaysList };
+    return { worked, totalHours, extraDays: extraHoursTotal, extraDaysList };
   }
 
   // ── Determinar rango del período seleccionado ────────────────────
-  let year, month, fromDay, toDay;
-  if (selPeriod === 'nov1') { year=2026; month=11; fromDay=1;  toDay=15; }
-  if (selPeriod === 'nov2') { year=2026; month=11; fromDay=16; toDay=30; }
-  if (selPeriod === 'dec1') { year=2026; month=12; fromDay=1;  toDay=15; }
-  if (selPeriod === 'dec2') { year=2026; month=12; fromDay=16; toDay=31; }
-
+  const { year, month, fromDay, toDay } = activePeriod;
   const totalDays = toDay - fromDay + 1;
-
-  // ── Colores por empleado ─────────────────────────────────────────
-  const empColors = { B1:'#D97706',B2:'#059669',B3:'#DC2626',B4:'#0F766E',C1:'#7C3AED',C2:'#DB2777',C3:'#0284C7' };
-  const empInitials = { B1:'SU',B2:'MA',B3:'RA',B4:'AR',C1:'WE',C2:'DA',C3:'NA' };
 
   // ── Totales globales ─────────────────────────────────────────────
   let totalCash = 0, totalEurosBase = 0, totalEurosExtra = 0;
@@ -1791,9 +1934,9 @@ function renderAdminNomina() {
   const results = {};
   for (const code of codes) {
     const pay = PAYROLL[code];
-    const { worked, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
+    const { worked, totalHours, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
     const extraEuros = extraDays * pay.extraHour;
-    results[code] = { worked, extraDays, extraDaysList, extraEuros,
+    results[code] = { worked, totalHours, extraDays, extraDaysList, extraEuros,
       cash: pay.cash, eurosBase: pay.euros, eurosTotal: pay.euros + extraEuros };
     totalCash += pay.cash;
     totalEurosBase += pay.euros;
@@ -1801,19 +1944,14 @@ function renderAdminNomina() {
   }
 
   // ── Renderizar tarjetas por grupo ────────────────────────────────
-  const empNames = {
-    B1:'Susanna Rey', B2:'Maikol Ruiz', B3:'Ray Minda',
-    B4:'Argenis Torreyes', C1:'Wendy Teran', C2:'Dayana Lopez', C3:'Nathaly Socas'
-  };
-  const empRoles = { B1:'Barista',B2:'Barista',B3:'Barista',B4:'Barista',C1:'Cajera',C2:'Cajera',C3:'Cajera' };
-
   for (const [grp, grpCodes] of Object.entries(groups)) {
     html += `<div style="font-size:11px;font-weight:600;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 8px">${groupLabels[grp]}</div>`;
 
     for (const code of grpCodes) {
       const r = results[code];
-      const color = empColors[code];
-      const initials = empInitials[code];
+      const emp = EMPLOYEES[code] || EMPLOYEES_BASE[code];
+      const color = emp.color;
+      const initials = emp.name.substring(0, 2).toUpperCase();
       const hasExtras = r.extraDays > 0;
 
       html += `
@@ -1821,15 +1959,15 @@ function renderAdminNomina() {
         <div style="display:flex;align-items:center;gap:10px;padding:10px 14px">
           <div style="width:34px;height:34px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials}</div>
           <div>
-            <div style="font-size:13px;font-weight:600">${empNames[code]} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
-            <div style="font-size:11px;color:#888">${empRoles[code]}</div>
+            <div style="font-size:13px;font-weight:600">${emp.name} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
+            <div style="font-size:11px;color:#888">${emp.role}</div>
           </div>
         </div>
         <div style="border-top:1px solid var(--border,#e5e7eb);padding:10px 14px">
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Días trabajados</span><span style="font-weight:500">${r.worked} de ${totalDays}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.worked * 10} h</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.totalHours} h</span></div>
           ${hasExtras ? `
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Días extra (Vie/Sáb/Dom)</span><span style="font-weight:500;color:#b45309">${r.extraDays} día${r.extraDays!==1?'s':''} → ${r.extraDays} h extra</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Horas extra</span><span style="font-weight:500;color:#b45309">${r.extraDays} h extra</span></div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
           ` : `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas extra</span><span style="font-weight:500">—</span></div>`}
           <div style="height:1px;background:var(--border,#e5e7eb);margin:6px 0"></div>
@@ -1853,364 +1991,6 @@ function renderAdminNomina() {
     <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span style="color:#1d4ed8">${totalEurosBase + totalEurosExtra} €</span></div>
     <div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel no incluido — pendiente de incorporar al horario</div>
   </div>`;
-
-  return html;
-}
-
-// ═══════════════════════════════════════════════
-// TRANSPORTE
-// ═══════════════════════════════════════════════
-
-function offsetDate(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return isoDate(d.getFullYear(), d.getMonth()+1, d.getDate());
-}
-
-function getClosingHour(dateStr) {
-  // getPCVHours returns e.g. '10:00 a.m. – 10:00 p.m.'
-  const h = getPCVHours(dateStr);
-  if (!h) return '8:00 p.m.';
-  const parts = h.split('–');
-  return parts[parts.length - 1].trim();
-}
-
-// Miranda group: B1,B2,B3,B4 — $10 flat if ANY works
-// Trinidad: C3 — $10 if works
-// Excluded: C1 (Wendy - private), C2 (Dayana - no transport)
-
-function getTransportForDay(dateStr) {
-  const mirandaCodes = ['B1','B2','B3','B4'];
-  const mirandaWorking = mirandaCodes.filter(code => cycleWorkDay(code, dateStr));
-  const trinidadWorks = cycleWorkDay('C3', dateStr);
-
-  const closing = getClosingHour(dateStr);
-  const mirandaCost = mirandaWorking.length > 0 ? 10 : 0;
-  const trinidadCost = trinidadWorks ? 10 : 0;
-  const total = mirandaCost + trinidadCost;
-
-  return {
-    miranda: { workers: mirandaWorking.map(c => EMPLOYEES_BASE[c].name), cost: mirandaCost, closing },
-    trinidad: { works: trinidadWorks, cost: trinidadCost, closing },
-    total
-  };
-}
-
-// Vista pública de transporte (sin totales de gasto)
-function renderTransportPublic(container) {
-  const tab = state.pubTransportTab || 'dia';
-  let html = `
-  <div class="section-title">🚗 Transporte</div>
-  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
-    <button onclick="state.pubTransportTab='dia';renderPage('transport')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='dia'?'var(--green)':'var(--border)'};background:${tab==='dia'?'var(--green)':'none'};color:${tab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      📅 Día
-    </button>
-    <button onclick="state.pubTransportTab='semana';renderPage('transport')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='semana'?'var(--green)':'var(--border)'};background:${tab==='semana'?'var(--green)':'none'};color:${tab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      📆 Semana
-    </button>
-    <button onclick="state.pubTransportTab='mes';renderPage('transport')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='mes'?'var(--green)':'var(--border)'};background:${tab==='mes'?'var(--green)':'none'};color:${tab==='mes'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      🗓️ Mes
-    </button>
-  </div>`;
-
-  if (tab === 'dia') html += renderTransporteDia(false, 'transport');
-  else if (tab === 'semana') html += renderTransporteSemana(false, 'transport');
-  else html += renderTransporteMes(false);
-
-  container.innerHTML = html;
-}
-
-function renderTransporteModule() {
-  const transportTab = state.transportTab || 'dia';
-  let html = `
-  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
-    <button onclick="state.transportTab='dia';renderPage('admin')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='dia'?'var(--green)':'var(--border)'};background:${transportTab==='dia'?'var(--green)':'none'};color:${transportTab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      📅 Día
-    </button>
-    <button onclick="state.transportTab='semana';renderPage('admin')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='semana'?'var(--green)':'var(--border)'};background:${transportTab==='semana'?'var(--green)':'none'};color:${transportTab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      📆 Semana
-    </button>
-    <button onclick="state.transportTab='mes';renderPage('admin')"
-      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='mes'?'var(--green)':'var(--border)'};background:${transportTab==='mes'?'var(--green)':'none'};color:${transportTab==='mes'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
-      🗓️ Mes
-    </button>
-  </div>`;
-
-  if (transportTab === 'dia') html += renderTransporteDia(true, 'admin');
-  else if (transportTab === 'semana') html += renderTransporteSemana(true, 'admin');
-  else html += renderTransporteMes(true);
-  return html;
-}
-
-function renderTransporteDia(showCost, pageKey) {
-  const today = REF_TODAY;
-  const stateKey = pageKey === 'admin' ? 'transportDate' : 'pubTransportDate';
-  const dateStr = state[stateKey] || today;
-  const prev = offsetDate(dateStr, -1);
-  const next = offsetDate(dateStr, 1);
-  const dayLabel = formatDateShort(dateStr);
-  const t = getTransportForDay(dateStr);
-
-  let html = `
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
-    <button onclick="state.${stateKey}='${prev}';renderPage('${pageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
-    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${dayLabel}</div>
-    <button onclick="state.${stateKey}='${next}';renderPage('${pageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
-  </div>`;
-
-  // Miranda card
-  html += `<div style="border-left:4px solid #0F766E;background:var(--surface2);border-radius:12px;padding:14px 16px;margin-bottom:12px">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start">
-      <div>
-        <div style="font-weight:700;font-size:14px;color:#0F766E">🚉 Estación Parque Miranda</div>
-        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">Baristas</div>
-      </div>
-      ${showCost ? `<div style="font-weight:700;font-size:16px;color:#0F766E">${t.miranda.cost > 0 ? '$' + t.miranda.cost : '—'}</div>` : ''}
-    </div>
-    <div style="margin-top:10px">`;
-
-  if (t.miranda.workers.length === 0) {
-    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Ningún barista trabaja este día</div>`;
-  } else {
-    t.miranda.workers.forEach(name => {
-      html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-        <div style="width:32px;height:32px;border-radius:50%;background:#0F766E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">${name.substring(0,2).toUpperCase()}</div>
-        <div>
-          <div style="font-size:13px;font-weight:600">${name}</div>
-          <div style="font-size:11px;color:var(--text-sec)">🕐 Salida: ${t.miranda.closing}</div>
-        </div>
-      </div>`;
-    });
-    html += `<div style="margin-top:6px;padding:6px 10px;background:#f0fdf4;border-radius:6px;font-size:11px;color:#166534">
-      🚗 1 carro · ${t.miranda.workers.length} persona${t.miranda.workers.length>1?'s':''}${showCost?' · Tarifa fija $10':''}
-    </div>`;
-  }
-  html += `</div></div>`;
-
-  // Trinidad card
-  html += `<div style="border-left:4px solid #0284C7;background:var(--surface2);border-radius:12px;padding:14px 16px;margin-bottom:12px">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start">
-      <div>
-        <div style="font-weight:700;font-size:14px;color:#0284C7">📍 La Trinidad · Frente a Damasco</div>
-        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">Nathaly Socas</div>
-      </div>
-      ${showCost ? `<div style="font-weight:700;font-size:16px;color:#0284C7">${t.trinidad.cost > 0 ? '$' + t.trinidad.cost : '—'}</div>` : ''}
-    </div>
-    <div style="margin-top:10px">`;
-
-  if (!t.trinidad.works) {
-    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Nathaly no trabaja este día</div>`;
-  } else {
-    html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-      <div style="width:32px;height:32px;border-radius:50%;background:#0284C7;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">NA</div>
-      <div>
-        <div style="font-size:13px;font-weight:600">Nathaly Socas</div>
-        <div style="font-size:11px;color:var(--text-sec)">🕐 Salida: ${t.trinidad.closing}</div>
-      </div>
-    </div>`;
-  }
-  html += `</div></div>`;
-
-  if (showCost) {
-    const totalColor = t.total >= 20 ? '#DC2626' : t.total > 0 ? '#D97706' : '#6B7280';
-    html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${totalColor}">
-      <div>
-        <div style="font-weight:700;font-size:14px">💰 Total del día</div>
-        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">Miranda + Trinidad</div>
-      </div>
-      <div style="font-weight:800;font-size:22px;color:${totalColor}">${t.total > 0 ? '$' + t.total : '—'}</div>
-    </div>
-    <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:8px;font-size:11px;color:var(--text-sec)">
-      <div style="font-weight:600;margin-bottom:4px">ℹ️ Excluidos del presupuesto</div>
-      <div>• Wendy Teran (El Hatillo) — transporte particular</div>
-      <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
-    </div>`;
-  }
-
-  return html;
-}
-
-function renderTransporteSemana(showCost, pageKey) {
-  const today = REF_TODAY;
-  const stateKey = pageKey === 'admin' ? 'transportWeekStart' : 'pubTransportWeekStart';
-  if (!state[stateKey]) {
-    const d = new Date(today + 'T00:00:00');
-    const dow = d.getDay();
-    const diff = dow === 0 ? -6 : 1 - dow;
-    d.setDate(d.getDate() + diff);
-    state[stateKey] = isoDate(d.getFullYear(), d.getMonth()+1, d.getDate());
-  }
-  const baseDate = state[stateKey];
-
-  const weekDates = [];
-  for (let i = 0; i < 7; i++) weekDates.push(offsetDate(baseDate, i));
-
-  const prevWeek = offsetDate(baseDate, -7);
-  const nextWeek = offsetDate(baseDate, 7);
-
-  const weekEnd = weekDates[6];
-  const headerLabel = `${formatDateShort(baseDate).replace(/\d{4}/,'').trim()} – ${formatDateShort(weekEnd)}`;
-
-  let html = `
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
-    <button onclick="state.${stateKey}='${prevWeek}';renderPage('${pageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
-    <div style="flex:1;text-align:center;font-weight:700;font-size:13px;padding:0 4px">${headerLabel}</div>
-    <button onclick="state.${stateKey}='${nextWeek}';renderPage('${pageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
-  </div>`;
-
-  let weekTotal = 0;
-  const dayNames = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
-
-  weekDates.forEach((dateStr, idx) => {
-    const t = getTransportForDay(dateStr);
-    weekTotal += t.total;
-    const isToday = dateStr === today;
-
-    const groups = [];
-    if (t.miranda.workers.length > 0) groups.push(`Miranda: ${t.miranda.workers.map(n=>n.split(' ')[0]).join(', ')}`);
-    if (t.trinidad.works) groups.push('Trinidad: Nathaly');
-
-    const costStr = showCost ? (t.total > 0 ? `$${t.total}` : '—') : '';
-    const costColor = t.total >= 20 ? '#DC2626' : t.total > 0 ? '#059669' : 'var(--text-sec)';
-
-    html += `<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;margin-bottom:6px;background:${isToday?'var(--surface2)':'transparent'};border:1px solid ${isToday?'var(--green)':'var(--border)'}">
-      <div style="min-width:34px;text-align:center">
-        <div style="font-size:11px;color:var(--text-sec)">${dayNames[idx]}</div>
-        <div style="font-weight:700;font-size:14px">${parseInt(dateStr.slice(8))}</div>
-      </div>
-      <div style="flex:1">
-        ${groups.length > 0
-          ? groups.map(g => `<div style="font-size:12px;color:var(--text);margin-bottom:2px">• ${g}</div>`).join('')
-          : `<div style="font-size:12px;color:var(--text-sec);font-style:italic">Sin transporte</div>`}
-      </div>
-      ${showCost ? `<div style="font-weight:800;font-size:15px;color:${costColor};min-width:28px;text-align:right">${costStr}</div>` : ''}
-    </div>`;
-  });
-
-  if (showCost) {
-    html += `<div style="margin-top:10px;padding:12px 16px;background:var(--surface2);border-radius:12px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${weekTotal>0?'#059669':'var(--border)'}">
-      <div>
-        <div style="font-weight:700;font-size:14px">💰 Total semana</div>
-        <div style="font-size:11px;color:var(--text-sec)">Lun – Dom</div>
-      </div>
-      <div style="font-weight:800;font-size:22px;color:${weekTotal>0?'#059669':'var(--text-sec)'}">${weekTotal > 0 ? '$' + weekTotal : '—'}</div>
-    </div>`;
-  }
-
-  return html;
-}
-
-function renderTransporteMes(showCost) {
-  const today = REF_TODAY;
-  const stateKey = 'transportMonth'; // shared for both views since it's just a month picker
-  if (!state[stateKey]) state[stateKey] = today.slice(0,7);
-  const ym = state[stateKey];
-  const [year, month] = ym.split('-').map(Number);
-
-  const prevMonth = month === 1
-    ? `${year-1}-12`
-    : `${year}-${String(month-1).padStart(2,'0')}`;
-  const nextMonth = month === 12
-    ? `${year+1}-01`
-    : `${year}-${String(month+1).padStart(2,'0')}`;
-
-  const monthNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  const monthLabel = `${monthNames[month-1]} ${year}`;
-
-  const daysInMonth = new Date(year, month, 0).getDate();
-
-  let mirandaTotal = 0;
-  let trinidadTotal = 0;
-  let mirandaDays = 0;
-  let trinidadDays = 0;
-
-  const rows = [];
-  for (let d = 1; d <= daysInMonth; d++) {
-    const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const t = getTransportForDay(dateStr);
-    if (t.total > 0) {
-      mirandaTotal += t.miranda.cost;
-      trinidadTotal += t.trinidad.cost;
-      if (t.miranda.cost > 0) mirandaDays++;
-      if (t.trinidad.cost > 0) trinidadDays++;
-      rows.push({ dateStr, t });
-    }
-  }
-  const grandTotal = mirandaTotal + trinidadTotal;
-
-  // Determine page key for nav (admin tab uses 'admin', public uses 'transport')
-  // We detect by checking if showCost === true → admin, else → transport
-  const mesPageKey = showCost ? 'admin' : 'transport';
-
-  let html = `
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
-    <button onclick="state.${stateKey}='${prevMonth}';renderPage('${mesPageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
-    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${monthLabel}</div>
-    <button onclick="state.${stateKey}='${nextMonth}';renderPage('${mesPageKey}')"
-      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
-  </div>`;
-
-  if (showCost) {
-    // Summary cards
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
-      <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0F766E">
-        <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">Miranda</div>
-        <div style="font-weight:800;font-size:20px;color:#0F766E;margin-top:2px">$${mirandaTotal}</div>
-        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${mirandaDays} día${mirandaDays!==1?'s':''}</div>
-      </div>
-      <div style="background:var(--surface2);border-radius:10px;padding:12px;border-left:3px solid #0284C7">
-        <div style="font-size:10px;color:var(--text-sec);font-weight:600;text-transform:uppercase">Trinidad</div>
-        <div style="font-weight:800;font-size:20px;color:#0284C7;margin-top:2px">$${trinidadTotal}</div>
-        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">${trinidadDays} día${trinidadDays!==1?'s':''}</div>
-      </div>
-    </div>`;
-
-    // Grand total
-    html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${grandTotal>0?'#059669':'var(--border)'};margin-bottom:14px">
-      <div>
-        <div style="font-weight:700;font-size:15px">💰 Total del mes</div>
-        <div style="font-size:11px;color:var(--text-sec)">${monthLabel}</div>
-      </div>
-      <div style="font-weight:800;font-size:26px;color:${grandTotal>0?'#059669':'var(--text-sec)'}">${grandTotal>0?'$'+grandTotal:'—'}</div>
-    </div>`;
-  }
-
-  // Day-by-day breakdown (shown in both modes)
-  if (rows.length === 0) {
-    html += `<div style="text-align:center;color:var(--text-sec);font-size:13px;padding:20px">Sin actividad de transporte este mes</div>`;
-  } else {
-    html += `<div style="font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Desglose por día</div>`;
-    rows.forEach(({ dateStr, t }) => {
-      const dayName = formatDateShort(dateStr);
-      if (showCost) {
-        const groups = [];
-        if (t.miranda.cost > 0) groups.push(`<span style="color:#0F766E">Miranda $${t.miranda.cost}</span>`);
-        if (t.trinidad.cost > 0) groups.push(`<span style="color:#0284C7">Trinidad $${t.trinidad.cost}</span>`);
-        html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;margin-bottom:4px;background:var(--surface2)">
-          <div style="font-size:12px;font-weight:600">${dayName}</div>
-          <div style="display:flex;gap:8px;align-items:center;font-size:12px">${groups.join(' · ')}<span style="font-weight:800;font-size:14px;margin-left:4px">$${t.total}</span></div>
-        </div>`;
-      } else {
-        const names = [];
-        if (t.miranda.workers.length > 0) names.push(`Miranda: ${t.miranda.workers.map(n=>n.split(' ')[0]).join(', ')}`);
-        if (t.trinidad.works) names.push('Trinidad: Nathaly');
-        html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;margin-bottom:4px;background:var(--surface2)">
-          <div style="font-size:12px;font-weight:600">${dayName}</div>
-          <div style="font-size:12px;color:var(--text-sec)">${names.join(' · ')}</div>
-        </div>`;
-      }
-    });
-  }
 
   return html;
 }

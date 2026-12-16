@@ -282,6 +282,10 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 .bc-role-barista{background:#FEF3C7;color:#92400E}
 .bc-badge-fija{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:8px;font-weight:700;padding:1px 5px;margin-left:2px;vertical-align:middle}
 .bc-badge-rota{display:inline-block;background:#E0F2FE;color:#0369A1;border-radius:8px;font-size:8px;font-weight:700;padding:1px 5px;margin-left:2px;vertical-align:middle}
+.bc-shift-chip{display:inline-block;padding:2px 6px;border-radius:8px;font-size:9px;font-weight:700;margin-left:4px;vertical-align:middle}
+.bc-shift-open{background:#FEF3C7;color:#92400E}
+.bc-shift-close{background:#E0E7FF;color:#3730A3}
+.bc-shift-full{background:#F1F5F9;color:#475569}
 .bc-rest-section{margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,.07)}
 .bc-rest-label{font-size:10px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.3px;margin-bottom:6px}
 .bc-rest-bubbles{display:flex;flex-wrap:wrap;gap:5px}
@@ -414,8 +418,35 @@ const CYCLE_DAY_ONE = {
   B4: '2026-11-27'
 };
 
+const NEW_CYCLE_START = '2026-12-17';
+// A partir del 17 dic 2026:
+// - Baristas (B1..B4): ciclo de 56 días (7 bloques 4x2 + 2 bloques 5x2) desfasados 14 días.
+//   Garantiza siempre 3 baristas Lun–Vie (2 PCV + 1 BC) y 2 baristas Sáb–Dom (2 PCV), 0 días solos y siempre 2 libres seguidos.
+// - Cajeras PCV (C1, C3): ciclo 4x2 ajustado para que Wendy (C1) libre sáb 19 y dom 20 dic sin dejar PCV sin cajera.
+const BARISTA_56_ANCHOR = '2026-12-14';
+const BARISTA_56_OFF = [5, 5, 4, 4, 4, 4, 4, 4, 4].flatMap(w => [...Array(w).fill(0), 1, 1]);
+const BARISTA_56_SHIFT = {
+  B4: 0,
+  B2: 14,
+  B1: 28,
+  B3: 42
+};
+const NEW_CASHIER_DAY_ONE = {
+  C1: '2026-12-15',
+  C3: '2026-12-17'
+};
+
 function cycleWorkDay(code, dateStr) {
-  const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
+  if (dateStr < NEW_CYCLE_START) {
+    const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
+    return ((days % 6) + 6) % 6 < 4;
+  }
+  if (code in BARISTA_56_SHIFT) {
+    const days = Math.round((Date.parse(dateStr) - Date.parse(BARISTA_56_ANCHOR)) / DAY_MS);
+    const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
+    return BARISTA_56_OFF[idx] === 0;
+  }
+  const days = Math.round((Date.parse(dateStr) - Date.parse(NEW_CASHIER_DAY_ONE[code])) / DAY_MS);
   return ((days % 6) + 6) % 6 < 4;
 }
 
@@ -457,7 +488,24 @@ function buildSchedule() {
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
+  const SHIFT_2_START = '2027-01-01';
   const bcQueue = [...BARISTAS];
+  const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
+
+  function getPCVShiftTemplates(dateStr) {
+    const dow = new Date(dateStr + 'T12:00:00').getDay();
+    const isFriSun = (dow === 5 || dow === 6 || dow === 0);
+    return {
+      apertura: { type: 'apertura', label: 'Apertura (8 h)', short: '☀️ 9–5', compact: '9–5', hours: '9:00 a.m. – 5:00 p.m.' },
+      cierre: isFriSun
+        ? { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 12–8', compact: '12–8', hours: '12:00 m. – 8:00 p.m.' }
+        : { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 11–7', compact: '11–7', hours: '11:00 a.m. – 7:00 p.m.' },
+      completo: isFriSun
+        ? { type: 'completo', label: 'Jornada completa', short: '⏰ 9–8', compact: '9–8', hours: '9:00 a.m. – 8:00 p.m.' }
+        : { type: 'completo', label: 'Jornada completa', short: '⏰ 9–7', compact: '9–7', hours: '9:00 a.m. – 7:00 p.m.' }
+    };
+  }
+
   for (let time = Date.parse(ROTATION_START); time <= Date.parse(SCHEDULE_END); time += DAY_MS) {
     const dateStr = new Date(time).toISOString().slice(0, 10);
     if (SPECIAL_HOURS[dateStr]?.holiday) {
@@ -471,19 +519,57 @@ function buildSchedule() {
     const bcBarista = bcOpen ? bcQueue.find(code => workBaristas.includes(code)) : null;
     if (bcBarista) bcQueue.push(...bcQueue.splice(bcQueue.indexOf(bcBarista), 1));
 
+    const pcvCArr = workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV');
+    const pcvB = workBaristas.filter(code => code !== bcBarista);
+    let pcvShifts = null;
+
+    // A partir del 1 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
+    if (dateStr >= SHIFT_2_START) {
+      const tpl = getPCVShiftTemplates(dateStr);
+      pcvShifts = {};
+      if (pcvB.length === 2) {
+        const [a, b] = pcvB;
+        const openB = openBal[a] <= openBal[b] ? a : b;
+        const closeB = openB === a ? b : a;
+        openBal[openB]++;
+        openBal[closeB]--;
+        pcvShifts[openB] = tpl.apertura;
+        pcvShifts[closeB] = tpl.cierre;
+      } else {
+        pcvB.forEach(c => { pcvShifts[c] = tpl.completo; });
+      }
+      if (pcvCArr.length === 2) {
+        const [a, b] = pcvCArr;
+        const openC = openBal[a] <= openBal[b] ? a : b;
+        const closeC = openC === a ? b : a;
+        openBal[openC]++;
+        openBal[closeC]--;
+        pcvShifts[openC] = tpl.apertura;
+        pcvShifts[closeC] = tpl.cierre;
+      } else if (pcvCArr.length === 1) {
+        pcvShifts[pcvCArr[0]] = tpl.completo;
+      }
+    }
+
     schedule[dateStr] = {
-      pcvCArr: workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV'),
-      pcvB: workBaristas.filter(code => code !== bcBarista),
+      pcvCArr,
+      pcvB,
       bcC: bcOpen ? 'C2' : null,
       bcB: bcBarista ? [bcBarista] : [],
       freeC: CASHIERS.filter(code => !workCashiers.includes(code)),
-      freeB: BARISTAS.filter(code => !workBaristas.includes(code))
+      freeB: BARISTAS.filter(code => !workBaristas.includes(code)),
+      ...(pcvShifts ? { pcvShifts } : {})
     };
   }
   return schedule;
 }
 
 const RAW_SCHEDULE = buildSchedule();
+
+function getEmployeeShift(empCode, dateStr) {
+  const sched = getSchedule(dateStr);
+  return sched?.pcvShifts?.[empCode] || null;
+}
 
 // ═══════════════════════════════════════════════
 // MODIFICACIONES (capa separada)
@@ -650,18 +736,6 @@ function countWorkDaysByQuincena(empCode, yearMonth) {
   return { q1, q2 };
 }
 
-// ═══════════════════════════════════════════════
-// STATE
-// ═══════════════════════════════════════════════
-let state = {
-  currentPage: 'home',
-  selectedEmployee: null,
-  calViewDate: '2026-11-01',
-  calView: 'monthly', // monthly | weekly | daily
-  calSelectedDate: null,
-  teamFilter: 'all' // all | cajera | barista
-};
-
 // Fecha de hoy en tiempo real (zona horaria local del dispositivo)
 function getTodayISO() {
   const d = new Date();
@@ -670,7 +744,60 @@ function getTodayISO() {
   const day = String(d.getDate()).padStart(2,'0');
   return `${y}-${m}-${day}`;
 }
-const REF_TODAY = getTodayISO();
+
+function getActiveTodayISO() {
+  const t = getTodayISO();
+  if (t < SCHEDULE_START) return SCHEDULE_START;
+  if (t > SCHEDULE_END) return SCHEDULE_END;
+  return t;
+}
+
+function getCurrentPeriodId(dateStr) {
+  const ds = dateStr || getActiveTodayISO();
+  const ym = ds.slice(0, 7);
+  const day = parseInt(ds.slice(8, 10), 10);
+  return `${ym}-${day <= 15 ? '1' : '2'}`;
+}
+
+let REF_TODAY = getActiveTodayISO();
+
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+let state = {
+  currentPage: 'home',
+  selectedEmployee: null,
+  homeDate: REF_TODAY,
+  calViewDate: `${REF_TODAY.slice(0, 7)}-01`,
+  calView: 'monthly', // monthly | weekly | daily
+  calSelectedDate: REF_TODAY,
+  adminDate: REF_TODAY,
+  nominaPeriod: getCurrentPeriodId(REF_TODAY),
+  teamFilter: 'all' // all | cajera | barista
+};
+
+function syncTodayIfChanged() {
+  const nowToday = getActiveTodayISO();
+  if (nowToday !== REF_TODAY) {
+    const oldMonth = REF_TODAY.slice(0, 7);
+    const oldPeriod = getCurrentPeriodId(REF_TODAY);
+    if (!state.homeDate || state.homeDate === REF_TODAY) state.homeDate = nowToday;
+    if (!state.calSelectedDate || state.calSelectedDate === REF_TODAY) state.calSelectedDate = nowToday;
+    if (!state.calViewDate || state.calViewDate === `${oldMonth}-01`) state.calViewDate = `${nowToday.slice(0, 7)}-01`;
+    if (!state.adminDate || state.adminDate === REF_TODAY) state.adminDate = nowToday;
+    if (!state.nominaPeriod || state.nominaPeriod === oldPeriod) state.nominaPeriod = getCurrentPeriodId(nowToday);
+    REF_TODAY = nowToday;
+    return true;
+  }
+  return false;
+}
+
+window.addEventListener('focus', () => {
+  if (syncTodayIfChanged()) renderPage(state.currentPage);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && syncTodayIfChanged()) renderPage(state.currentPage);
+});
 
 // ═══════════════════════════════════════════════
 // NAVIGATION
@@ -678,6 +805,7 @@ const REF_TODAY = getTodayISO();
 const ADMIN_PASS = '404513396';
 
 function navigate(page) {
+  syncTodayIfChanged();
   if (page === 'admin' && !state.adminUnlocked) {
     showAdminLock();
     return;
@@ -783,9 +911,14 @@ function renderHome(container) {
       <div class="status-title">${icon} ${st.label}</div>`;
 
     if (st.status === 'work' && st.sede) {
-      const hours = st.sede.includes('PCV') || st.sede.includes('Cerro') ? getPCVHours(viewDate) : getBCHours(viewDate);
+      const shift = getEmployeeShift(selEmp, viewDate);
+      const hours = shift ? shift.hours : (st.sede.includes('PCV') || st.sede.includes('Cerro') ? getPCVHours(viewDate) : getBCHours(viewDate));
       html += `<div class="detail-row"><span class="detail-label">Sede</span><span class="detail-value">${st.sede}</span></div>`;
       html += `<div class="detail-row"><span class="detail-label">Cargo</span><span class="detail-value">${emp.role}</span></div>`;
+      if (shift) {
+        const shiftIcon = shift.type === 'apertura' ? '☀️ ' : shift.type === 'cierre' ? '🌙 ' : '⏰ ';
+        html += `<div class="detail-row"><span class="detail-label">Turno</span><span class="detail-value">${shiftIcon}${shift.label}</span></div>`;
+      }
       if (hours) html += `<div class="detail-row"><span class="detail-label">Horario</span><span class="detail-value">${hours}</span></div>`;
       if (special?.event) html += `<div class="detail-row"><span class="detail-label">Evento</span><span class="detail-value">🎉 ${special.event}</span></div>`;
 
@@ -874,16 +1007,20 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
     cur.setDate(weekStart.getDate() + i);
     const ds = isoDate(cur.getFullYear(), cur.getMonth()+1, cur.getDate());
     const st = getEmployeeStatusOnDate(empCode, ds);
+    const shift = getEmployeeShift(empCode, ds);
     const isToday = ds === fromDate;
     let dot = '⬜';
     if (st.status === 'work') dot = '<span style="color:var(--green)">●</span>';
     else if (st.status === 'off') dot = '<span style="color:#94A3B8">○</span>';
     else if (st.status === 'conflict') dot = '<span style="color:var(--red)">▲</span>';
     else if (st.status === 'holiday') dot = '<span style="color:#EF4444">✕</span>';
+    const dayInfo = (st.status === 'work' && shift)
+      ? `PCV · ${shift.short}`
+      : (st.status === 'work' && st.sede ? `${st.sede.includes('Cerro') ? 'PCV' : 'BC'}` : st.label);
 
     html += `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:6px;${isToday?'background:var(--green-light);font-weight:600':''}">
       <span style="font-size:12px">${days[i]} ${cur.getDate()}</span>
-      <span style="font-size:11px;color:var(--text-sec)">${st.label}</span>
+      <span style="font-size:11px;color:var(--text-sec)">${dayInfo}</span>
       <span>${dot}</span>
     </div>`;
   }
@@ -895,7 +1032,7 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
 // PAGE: CALENDAR
 // ═══════════════════════════════════════════════
 function renderCalendar(container) {
-  const viewDate = state.calViewDate || '2026-11-01';
+  const viewDate = state.calViewDate || `${REF_TODAY.slice(0, 7)}-01`;
   const [year, month] = viewDate.split('-').map(Number);
   const selEmp = state.selectedEmployee;
 
@@ -967,20 +1104,25 @@ function renderMonthly(year, month, selEmp) {
   const daysInMonth = new Date(year, month, 0).getDate();
 
   // Helper chip for monthly view
-  function monthDayChip(code, ds) {
+  function monthDayChip(code, ds, large) {
     const sched = getSchedule(ds);
     const isToday = ds === REF_TODAY;
     const todayCls = isToday ? ' chip-today' : '';
-    if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?' };
-    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄' };
+    if (!sched || sched.noData) return { cls:'chip-nd'+todayCls, lbl:'?', tip: ds };
+    if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl:'🎄', tip: ds + ' · Feriado' };
     const st = getEmployeeStatusOnDate(code, ds);
-    if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:String(new Date(ds+'T12:00:00').getDate()) };
+    const dayNum = String(new Date(ds+'T12:00:00').getDate());
+    if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:dayNum, tip: ds + ' · Libre' };
     if (st.status === 'work') {
       const isBC = st.sede && st.sede.includes('Bello');
-      const lbl = String(new Date(ds+'T12:00:00').getDate());
-      return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl };
+      const shift = getEmployeeShift(code, ds);
+      const lbl = (large && shift)
+        ? `<span>${dayNum}</span><span style="font-size:9px;font-weight:700;opacity:.85;line-height:1">${shift.compact}</span>`
+        : dayNum;
+      const tip = shift ? `${ds} · PCV ${shift.label} (${shift.hours})` : `${ds} · ${st.sede || ''}`;
+      return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl, tip };
     }
-    return { cls:'chip-nd'+todayCls, lbl:String(new Date(ds+'T12:00:00').getDate()) };
+    return { cls:'chip-nd'+todayCls, lbl:dayNum, tip: ds };
   }
 
   // Legend
@@ -1050,8 +1192,8 @@ function renderMonthly(year, month, selEmp) {
     }
     for (let day = 1; day <= daysInMonth; day++) {
       const ds = isoDate(year, month, day);
-      const { cls, lbl } = monthDayChip(code, ds);
-      html += `<div class="${chipCls} ${cls}" onclick="openDayDetail('${ds}')" title="${ds}">${lbl}</div>`;
+      const { cls, lbl, tip } = monthDayChip(code, ds, isLarge);
+      html += `<div class="${chipCls} ${cls}" onclick="openDayDetail('${ds}')" title="${tip}">${lbl}</div>`;
     }
     html += `</div></div>`;
   });
@@ -1103,7 +1245,7 @@ function renderWeekly(fromDate, selEmp) {
     weekDates.push(isoDate(cur.getFullYear(), cur.getMonth()+1, cur.getDate()));
   }
 
-  const dayLabels = ['J','V','S','D','L','M','X'];
+  const dayLabels = ['L','M','X','J','V','S','D'];
 
   let html = `<div class="cal-nav">
     <button onclick="shiftWeek(-1)">‹</button>
@@ -1202,7 +1344,7 @@ function shiftDay(dir) {
 }
 
 // Helper global: render una burbuja de empleado (Bubbles & Chips design)
-function empBubble(code) {
+function empBubble(code, shift) {
   const emp = EMPLOYEES[code];
   if (!emp) return '';
   const initials = emp.name.substring(0,2).toUpperCase();
@@ -1212,11 +1354,16 @@ function empBubble(code) {
   const badge = emp.sedeFija
     ? `<span class="bc-badge-fija">Fija</span>`
     : `<span class="bc-badge-rota">Rota</span>`;
+  let shiftChip = '';
+  if (shift) {
+    const sCls = shift.type === 'apertura' ? 'bc-shift-open' : shift.type === 'cierre' ? 'bc-shift-close' : 'bc-shift-full';
+    shiftChip = `<span class="bc-shift-chip ${sCls}" title="${shift.label}: ${shift.hours}">${shift.short}</span>`;
+  }
   return `<div class="bc-bubble">
     <div class="bc-avatar" style="background:${emp.color}">${initials}</div>
     <div>
       <div class="bc-bubble-name">${emp.name}${badge}</div>
-      <div>${roleChip}</div>
+      <div>${roleChip}${shiftChip}</div>
     </div>
   </div>`;
 }
@@ -1270,11 +1417,11 @@ function renderDayCards(dateStr) {
     </div>`;
 
   if (sched.pcvCArr.length) {
-    html += `<div class="bc-section-label">Cajeras</div><div class="bc-bubbles">${sched.pcvCArr.map(empBubble).join('')}</div>`;
+    html += `<div class="bc-section-label">Cajeras</div><div class="bc-bubbles">${sched.pcvCArr.map(c => empBubble(c, sched.pcvShifts?.[c])).join('')}</div>`;
   }
   if ((sched.pcvB||[]).length) {
     html += `<div class="bc-section-label">Baristas</div><div class="bc-bubbles">`;
-    (sched.pcvB||[]).forEach(c => { html += empBubble(c); });
+    (sched.pcvB||[]).forEach(c => { html += empBubble(c, sched.pcvShifts?.[c]); });
     html += `</div>`;
   }
   if (!sched.pcvCArr.length && !(sched.pcvB||[]).length) {
@@ -1329,7 +1476,7 @@ function renderDayCards(dateStr) {
 function renderTeam(container) {
   const filter = state.teamFilter || 'all';
   const viewDate = REF_TODAY;
-  const curMonth = state.calViewDate?.slice(0, 7) || SCHEDULE_START.slice(0, 7);
+  const curMonth = REF_TODAY.slice(0, 7);
   const monthLabel = new Intl.DateTimeFormat('es', { month: 'short' })
     .format(new Date(curMonth + '-01T12:00:00'));
 
@@ -1426,6 +1573,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--green-dark);font-size:14px;margin-bottom:8px">🌳 Parque Cerro Verde</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Jue</span><span class="daily-row-value">9:00 a.m. – 7:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Vie–Dom</span><span class="daily-row-value">9:00 a.m. – 8:00 p.m.</span></div>
+    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (Ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
     <div class="daily-row"><span class="daily-row-label">Navideño</span><span class="daily-row-value">10:00 a.m. – 10:00 p.m.</span></div>
   </div>
   <div class="card">
@@ -1485,13 +1633,17 @@ function renderAdminSchedule() {
   }
 
   const source = selDate >= ROTATION_START ? 'Horario programado' : 'Registro';
+  const fmtPCV = (codes) => (codes || []).map(c => {
+    const sh = sched.pcvShifts?.[c];
+    return `${empName(c)} (${c})${sh ? ` · ${sh.short}` : ''}`;
+  }).join(', ') || '—';
   html += `<div class="card">
     <div class="section-title" style="font-size:13px">📌 ${formatDate(selDate)}</div>
     <table class="admin-table">
       <thead><tr><th>Campo</th><th>Valor actual</th><th>Fuente</th></tr></thead>
       <tbody>
-        <tr><td>PCV – Cajera</td><td>${nameList(sched.pcvCArr)}</td><td>${source}</td></tr>
-        <tr><td>PCV – Baristas</td><td>${(sched.pcvB||[]).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
+        <tr><td>PCV – Cajera</td><td>${fmtPCV(sched.pcvCArr)}</td><td>${source}</td></tr>
+        <tr><td>PCV – Baristas</td><td>${fmtPCV(sched.pcvB)}</td><td>${source}</td></tr>
         <tr><td>BC – Cajera(s)</td><td>${(sched.bcCArr||(sched.bcC?[sched.bcC]:[])).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>BC – Barista</td><td>${(sched.bcB||[]).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>Libres (C)</td><td>${(sched.freeC||[]).map(c=>empName(c)).join(', ')||'—'}</td><td>${source}</td></tr>
@@ -1644,21 +1796,34 @@ function renderAdminNomina() {
     C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
   };
 
-  // ── Selector de período ──────────────────────────────────────────
-  const selPeriod = state.nominaPeriod || 'nov2';
-  const periods = [
-    { id: 'nov1', label: '1ra quincena — Noviembre (1–15)' },
-    { id: 'nov2', label: '2da quincena — Noviembre (16–30)' },
-    { id: 'dec1', label: '1ra quincena — Diciembre (1–15)' },
-    { id: 'dec2', label: '2da quincena — Diciembre (16–31)' },
-  ];
+  // ── Generar todas las quincenas desde Nov 2026 hasta Dic 2027 ────
+  const monthNames = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const periods = [];
+  const startY = Number(SCHEDULE_START.slice(0, 4)), startM = Number(SCHEDULE_START.slice(5, 7));
+  const endY = Number(SCHEDULE_END.slice(0, 4)), endM = Number(SCHEDULE_END.slice(5, 7));
+  for (let y = startY; y <= endY; y++) {
+    const mFrom = (y === startY) ? startM : 1;
+    const mTo = (y === endY) ? endM : 12;
+    for (let m = mFrom; m <= mTo; m++) {
+      const mm = String(m).padStart(2, '0');
+      const lastDay = new Date(y, m, 0).getDate();
+      periods.push({ id: `${y}-${mm}-1`, year: y, month: m, fromDay: 1,  toDay: 15,      label: `1ra quincena — ${monthNames[m]} ${y} (1–15)` });
+      periods.push({ id: `${y}-${mm}-2`, year: y, month: m, fromDay: 16, toDay: lastDay, label: `2da quincena — ${monthNames[m]} ${y} (16–${lastDay})` });
+    }
+  }
+
+  const currentPeriodId = getCurrentPeriodId(REF_TODAY);
+  const validSel = periods.find(p => p.id === state.nominaPeriod) ? state.nominaPeriod : currentPeriodId;
+  state.nominaPeriod = validSel;
+  const activePeriod = periods.find(p => p.id === validSel) || periods[0];
 
   let html = `<div class="section-title">💰 Nómina quincenal</div>
   <div class="date-selector" style="margin-bottom:16px">
     <select style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border,#ddd);font-size:14px"
       onchange="state.nominaPeriod=this.value;renderPage('admin')">
-      ${periods.map(p=>`<option value="${p.id}" ${selPeriod===p.id?'selected':''}>${p.label}</option>`).join('')}
+      ${periods.map(p=>`<option value="${p.id}" ${activePeriod.id===p.id?'selected':''}>${p.label}</option>`).join('')}
     </select>
+    <button class="btn btn-green" onclick="state.nominaPeriod=getCurrentPeriodId(REF_TODAY);renderPage('admin')">Actual</button>
   </div>`;
 
   // ── Calcular días del período ────────────────────────────────────
@@ -1674,7 +1839,14 @@ function renderAdminNomina() {
   //                25 (flexible)
   const DEC2026_NO_EXTRA = new Set([24,25,31]);
 
-  function getExtraHours(year, month, day, dow, empCode) {
+  function getExtraHours(year, month, day, dow, empCode, shift) {
+    // Desde enero 2027: en turnos de 8 h (Apertura/Cierre en PCV) no hay horas extra
+    if (year >= 2027) {
+      if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
+      if (shift && shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
+      // BC (Dayana C2 o barista cubriendo BC Lun–Vie)
+      return dow === 5 ? 1 : 0;
+    }
     // Diciembre 2026: reglas especiales
     if (year === 2026 && month === 12) {
       if (DEC2026_NO_EXTRA.has(day)) return 0;
@@ -1683,7 +1855,7 @@ function renderAdminNomina() {
       if (empCode === 'C2') return dow === 5 ? 1 : 0;
       return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
     }
-    // Resto de meses: regla estándar
+    // Resto de meses 2026: regla estándar
     if (empCode === 'C2') return dow === 5 ? 1 : 0;
     return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
   }
@@ -1696,9 +1868,9 @@ function renderAdminNomina() {
     return true;
   }
 
-  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo
+  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo + turnos 2027
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
-    let worked = 0, extraHoursTotal = 0;
+    let worked = 0, totalHours = 0, extraHoursTotal = 0;
     const extraDaysList = [];
 
     for (let d = fromDay; d <= toDay; d++) {
@@ -1728,7 +1900,10 @@ function renderAdminNomina() {
 
       if (didWork) {
         worked++;
-        const eh = getExtraHours(year, month, d, dow, code);
+        const shift = getEmployeeShift(code, iso);
+        const dayHours = (year >= 2027 && shift && (shift.type === 'apertura' || shift.type === 'cierre')) ? 8 : 10;
+        totalHours += dayHours;
+        const eh = getExtraHours(year, month, d, dow, code, shift);
         if (eh > 0) {
           extraHoursTotal += eh;
           const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -1737,21 +1912,12 @@ function renderAdminNomina() {
         }
       }
     }
-    return { worked, extraDays: extraHoursTotal, extraDaysList };
+    return { worked, totalHours, extraDays: extraHoursTotal, extraDaysList };
   }
 
   // ── Determinar rango del período seleccionado ────────────────────
-  let year, month, fromDay, toDay;
-  if (selPeriod === 'nov1') { year=2026; month=11; fromDay=1;  toDay=15; }
-  if (selPeriod === 'nov2') { year=2026; month=11; fromDay=16; toDay=30; }
-  if (selPeriod === 'dec1') { year=2026; month=12; fromDay=1;  toDay=15; }
-  if (selPeriod === 'dec2') { year=2026; month=12; fromDay=16; toDay=31; }
-
+  const { year, month, fromDay, toDay } = activePeriod;
   const totalDays = toDay - fromDay + 1;
-
-  // ── Colores por empleado ─────────────────────────────────────────
-  const empColors = { B1:'#D97706',B2:'#059669',B3:'#DC2626',B4:'#0F766E',C1:'#7C3AED',C2:'#DB2777',C3:'#0284C7' };
-  const empInitials = { B1:'SU',B2:'MA',B3:'RA',B4:'AR',C1:'WE',C2:'DA',C3:'NA' };
 
   // ── Totales globales ─────────────────────────────────────────────
   let totalCash = 0, totalEurosBase = 0, totalEurosExtra = 0;
@@ -1768,9 +1934,9 @@ function renderAdminNomina() {
   const results = {};
   for (const code of codes) {
     const pay = PAYROLL[code];
-    const { worked, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
+    const { worked, totalHours, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
     const extraEuros = extraDays * pay.extraHour;
-    results[code] = { worked, extraDays, extraDaysList, extraEuros,
+    results[code] = { worked, totalHours, extraDays, extraDaysList, extraEuros,
       cash: pay.cash, eurosBase: pay.euros, eurosTotal: pay.euros + extraEuros };
     totalCash += pay.cash;
     totalEurosBase += pay.euros;
@@ -1778,19 +1944,14 @@ function renderAdminNomina() {
   }
 
   // ── Renderizar tarjetas por grupo ────────────────────────────────
-  const empNames = {
-    B1:'Susanna Rey', B2:'Maikol Ruiz', B3:'Ray Minda',
-    B4:'Argenis Torreyes', C1:'Wendy Teran', C2:'Dayana Lopez', C3:'Nathaly Socas'
-  };
-  const empRoles = { B1:'Barista',B2:'Barista',B3:'Barista',B4:'Barista',C1:'Cajera',C2:'Cajera',C3:'Cajera' };
-
   for (const [grp, grpCodes] of Object.entries(groups)) {
     html += `<div style="font-size:11px;font-weight:600;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:16px 0 8px">${groupLabels[grp]}</div>`;
 
     for (const code of grpCodes) {
       const r = results[code];
-      const color = empColors[code];
-      const initials = empInitials[code];
+      const emp = EMPLOYEES[code] || EMPLOYEES_BASE[code];
+      const color = emp.color;
+      const initials = emp.name.substring(0, 2).toUpperCase();
       const hasExtras = r.extraDays > 0;
 
       html += `
@@ -1798,15 +1959,15 @@ function renderAdminNomina() {
         <div style="display:flex;align-items:center;gap:10px;padding:10px 14px">
           <div style="width:34px;height:34px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials}</div>
           <div>
-            <div style="font-size:13px;font-weight:600">${empNames[code]} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
-            <div style="font-size:11px;color:#888">${empRoles[code]}</div>
+            <div style="font-size:13px;font-weight:600">${emp.name} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
+            <div style="font-size:11px;color:#888">${emp.role}</div>
           </div>
         </div>
         <div style="border-top:1px solid var(--border,#e5e7eb);padding:10px 14px">
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Días trabajados</span><span style="font-weight:500">${r.worked} de ${totalDays}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.worked * 10} h</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.totalHours} h</span></div>
           ${hasExtras ? `
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Días extra (Vie/Sáb/Dom)</span><span style="font-weight:500;color:#b45309">${r.extraDays} día${r.extraDays!==1?'s':''} → ${r.extraDays} h extra</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Horas extra</span><span style="font-weight:500;color:#b45309">${r.extraDays} h extra</span></div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
           ` : `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas extra</span><span style="font-weight:500">—</span></div>`}
           <div style="height:1px;background:var(--border,#e5e7eb);margin:6px 0"></div>
