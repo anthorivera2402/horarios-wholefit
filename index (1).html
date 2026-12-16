@@ -314,6 +314,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 <div id="page-calendar" class="page"></div>
 <div id="page-team" class="page"></div>
 <div id="page-venues" class="page"></div>
+<div id="page-transport" class="page"></div>
 <div id="page-admin" class="page"></div>
 
 <!-- BOTTOM NAV -->
@@ -334,6 +335,10 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
     Sedes
   </button>
+  <button class="nav-btn" onclick="navigate('transport')" id="nav-transport">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+    Transporte
+  </button>
   <button class="nav-btn" onclick="navigate('admin')" id="nav-admin">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M12 2v2M12 20v2M2 12h2M20 12h2M19.07 19.07l-1.41-1.41M4.93 19.07l1.41-1.41"/></svg>
     Admin
@@ -353,13 +358,14 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 // DATOS MAESTROS
 // ═══════════════════════════════════════════════
 const EMPLOYEES_BASE = {
-  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV' },
-  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC' },
-  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV' },
-  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706' },
-  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669' },
-  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626' },
-  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E' }
+  C1: { name: 'Wendy Teran',      role: 'Cajera',  color: '#7C3AED', sedeFija: 'PCV', ubicacion: 'El Hatillo' },
+  C2: { name: 'Dayana Lopez',     role: 'Cajera',  color: '#DB2777', sedeFija: 'BC',  ubicacion: 'Bello Campo' },
+  C3: { name: 'Nathaly Socas',    role: 'Cajera',  color: '#0284C7', sedeFija: 'PCV', ubicacion: 'Estación Metro Parque Miranda' },
+  B1: { name: 'Susanna Rey',      role: 'Barista', color: '#D97706', ubicacion: 'Estación Metro Parque Miranda' },
+  B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669', ubicacion: 'Estación Metro Parque Miranda' },
+  B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626', ubicacion: 'Estación Metro Parque Miranda' },
+  B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E', ubicacion: 'Estación Metro Parque Miranda' },
+  SA: { name: 'Samuel Cubero',    role: 'Barista', color: '#6366F1', ubicacion: 'Estación Metro Parque Miranda', pendiente: true }
 };
 // Nombres editables desde localStorage (solo el nombre, el resto no cambia)
 const customNames = JSON.parse(localStorage.getItem('wf_names_4x2') || '{}');
@@ -452,8 +458,8 @@ function cycleWorkDay(code, dateStr) {
   return ((days % 6) + 6) % 6 < 4;
 }
 
-const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija);
-const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija);
+const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
+const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
 
 // Registro del 15 al 29 de noviembre, en el orden de las columnas de la tabla.
 // P = PCV, B = Bello Campo, L = libre.
@@ -748,6 +754,13 @@ let REF_TODAY = getActiveTodayISO();
 // ═══════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════
+function getMondayOfWeek(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  const dow = d.getDay();
+  d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+  return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
 let state = {
   currentPage: 'home',
   selectedEmployee: null,
@@ -757,6 +770,11 @@ let state = {
   calSelectedDate: REF_TODAY,
   adminDate: REF_TODAY,
   nominaPeriod: getCurrentPeriodId(REF_TODAY),
+  transportDate: REF_TODAY,
+  pubTransportDate: REF_TODAY,
+  transportWeekStart: getMondayOfWeek(REF_TODAY),
+  pubTransportWeekStart: getMondayOfWeek(REF_TODAY),
+  transportMonth: REF_TODAY.slice(0, 7),
   teamFilter: 'all' // all | cajera | barista
 };
 
@@ -765,11 +783,17 @@ function syncTodayIfChanged() {
   if (nowToday !== REF_TODAY) {
     const oldMonth = REF_TODAY.slice(0, 7);
     const oldPeriod = getCurrentPeriodId(REF_TODAY);
+    const oldWeek = getMondayOfWeek(REF_TODAY);
     if (!state.homeDate || state.homeDate === REF_TODAY) state.homeDate = nowToday;
     if (!state.calSelectedDate || state.calSelectedDate === REF_TODAY) state.calSelectedDate = nowToday;
     if (!state.calViewDate || state.calViewDate === `${oldMonth}-01`) state.calViewDate = `${nowToday.slice(0, 7)}-01`;
     if (!state.adminDate || state.adminDate === REF_TODAY) state.adminDate = nowToday;
     if (!state.nominaPeriod || state.nominaPeriod === oldPeriod) state.nominaPeriod = getCurrentPeriodId(nowToday);
+    if (!state.transportDate || state.transportDate === REF_TODAY) state.transportDate = nowToday;
+    if (!state.pubTransportDate || state.pubTransportDate === REF_TODAY) state.pubTransportDate = nowToday;
+    if (!state.transportWeekStart || state.transportWeekStart === oldWeek) state.transportWeekStart = getMondayOfWeek(nowToday);
+    if (!state.pubTransportWeekStart || state.pubTransportWeekStart === oldWeek) state.pubTransportWeekStart = getMondayOfWeek(nowToday);
+    if (!state.transportMonth || state.transportMonth === oldMonth) state.transportMonth = nowToday.slice(0, 7);
     REF_TODAY = nowToday;
     return true;
   }
@@ -845,6 +869,7 @@ function renderPage(page) {
   else if (page === 'calendar') renderCalendar(p);
   else if (page === 'team') renderTeam(p);
   else if (page === 'venues') renderVenues(p);
+  else if (page === 'transport') renderTransportPublic(p);
   else if (page === 'admin') renderAdmin(p);
 }
 
@@ -863,6 +888,7 @@ function renderHome(container) {
     <select onchange="selectEmployee(this.value)" style="width:100%;padding:10px 12px;font-size:15px;font-weight:600;border:2px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer;appearance:auto">
       <option value="">— Elige un empleado —</option>`;
   Object.entries(EMPLOYEES).forEach(([code, emp]) => {
+    if (emp.pendiente) return;
     const sel = selEmp === code ? 'selected' : '';
     html += `<option value="${code}" ${sel}>${emp.name} · ${emp.role}</option>`;
   });
@@ -1041,6 +1067,7 @@ function renderCalendar(container) {
       <div style="font-size:11px;color:var(--text-sec);margin-bottom:6px">Filtrar por empleado</div>
       <div style="display:flex;flex-wrap:wrap;gap:5px">`;
     Object.entries(EMPLOYEES).forEach(([code, emp]) => {
+      if (emp.pendiente) return;
       html += `<button onclick="state.selectedEmployee='${code}';renderPage('calendar')"
         style="background:${emp.color}22;border:1px solid ${emp.color}44;border-radius:16px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;color:${emp.color}">
         ${emp.name}</button>`;
@@ -1116,7 +1143,7 @@ function renderMonthly(year, month, selEmp) {
     <span class="ec-legend-item"><span class="ec-legend-dot" style="background:#FEF9C3"></span>Libre</span>
   </div>`;
 
-  const empList = selEmp ? [[selEmp, EMPLOYEES[selEmp]]] : Object.entries(EMPLOYEES);
+  const empList = selEmp ? [[selEmp, EMPLOYEES[selEmp]]] : Object.entries(EMPLOYEES).filter(([,e]) => !e.pendiente);
   const isLarge = !!selEmp; // modo grande cuando hay 1 empleado seleccionado
 
   const gridCls = isLarge ? 'ec-grid' : 'ec-grid';
@@ -1263,8 +1290,8 @@ function renderWeekly(fromDate, selEmp) {
     return { cls:'chip-nd'+todayCls, lbl:'?' };
   }
 
-  // Filter: if selEmp show only that employee, else all
-  const empList = selEmp ? [[selEmp, EMPLOYEES[selEmp]]] : Object.entries(EMPLOYEES);
+  // Filter: if selEmp show only that employee, else all active
+  const empList = selEmp ? [[selEmp, EMPLOYEES[selEmp]]] : Object.entries(EMPLOYEES).filter(([,e]) => !e.pendiente);
 
   html += `<div class="ec-grid">`;
   empList.forEach(([code, emp]) => {
@@ -1481,6 +1508,21 @@ function renderTeam(container) {
     if (filter === 'cajera' && emp.role !== 'Cajera') return;
     if (filter === 'barista' && emp.role !== 'Barista') return;
 
+    const ubicacion = emp.ubicacion || '';
+    if (emp.pendiente) {
+      html += `<div class="team-card" style="opacity:0.78;cursor:default">
+        <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
+        <div class="team-name">${emp.name}</div>
+        <div class="team-role">${emp.role}</div>
+        ${ubicacion ? `<div style="font-size:10px;color:var(--text-sec);margin-top:4px">📍 ${ubicacion}</div>` : ''}
+        <div class="team-stats" style="margin-top:6px">
+          <span class="chip chip-gray" style="font-size:9px">Por incorporar</span>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:var(--text-sec);font-style:italic">Horario pendiente de asignación</div>
+      </div>`;
+      return;
+    }
+
     const st = getEmployeeStatusOnDate(code, viewDate);
     const { q1, q2 } = countWorkDaysByQuincena(code, curMonth);
     const nextWork = nextWorkDay(code, viewDate);
@@ -1506,6 +1548,7 @@ function renderTeam(container) {
       <div class="team-avatar" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
       <div class="team-name">${emp.name}</div>
       <div class="team-role">${emp.role}</div>
+      ${ubicacion ? `<div style="font-size:10px;color:var(--text-sec);margin-top:2px;margin-bottom:6px">📍 ${ubicacion}</div>` : ''}
       <div class="team-stats">
         ${statusBadge}
       </div>
@@ -1586,17 +1629,19 @@ function renderAdmin(container) {
     <p><strong>Modo demostración local</strong><br>Los cambios se guardan en este dispositivo. No se sincronizan entre dispositivos.</p>
   </div>
 
-  <div class="view-tabs">
+  <div class="view-tabs" style="flex-wrap:wrap">
     <button class="view-tab ${tab==='schedule'?'active':''}" onclick="state.adminTab='schedule';renderPage('admin')">Horarios</button>
     <button class="view-tab ${tab==='history'?'active':''}" onclick="state.adminTab='history';renderPage('admin')">Historial</button>
     <button class="view-tab ${tab==='empleados'?'active':''}" onclick="state.adminTab='empleados';renderPage('admin')">Empleados</button>
     <button class="view-tab ${tab==='nomina'?'active':''}" onclick="state.adminTab='nomina';renderPage('admin')">Nómina</button>
+    <button class="view-tab ${tab==='transporte'?'active':''}" onclick="state.adminTab='transporte';renderPage('admin')">🚗 Transporte</button>
   </div>`;
 
   if (tab === 'schedule') html += renderAdminSchedule();
   else if (tab === 'history') html += renderAdminHistory();
   else if (tab === 'empleados') html += renderAdminEmpleados();
   else if (tab === 'nomina') html += renderAdminNomina();
+  else if (tab === 'transporte') html += renderTransporteModule();
 
   container.innerHTML = html;
 }
@@ -1954,6 +1999,366 @@ function renderAdminNomina() {
     <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span style="color:#1d4ed8">${totalEurosBase + totalEurosExtra} €</span></div>
     <div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel no incluido — pendiente de incorporar al horario</div>
   </div>`;
+
+  return html;
+}
+
+// ═══════════════════════════════════════════════
+// TRANSPORTE (CC Parque Cerro Verde -> Estación Metro Parque Miranda)
+// ═══════════════════════════════════════════════
+const TRANSPORT_MIRANDA_CODES = ['C3', 'B1', 'B2', 'B3', 'B4', 'SA'];
+const TRANSPORT_FLAT_COST = 10;
+
+function offsetDate(dateStr, days) {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setDate(d.getDate() + days);
+  return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+function getClosingHour(dateStr) {
+  const h = getPCVHours(dateStr);
+  if (!h) return null;
+  const parts = h.split('–');
+  return parts[parts.length - 1].trim();
+}
+
+// Determina quiénes bajan en el transporte ese día según el horario de cierre de PCV.
+// Solo retira personal a la hora de cierre; desde enero 2027, quienes hacen turno de apertura (salen 5:00 p.m.) no cuentan con transporte.
+function getTransportForDay(dateStr) {
+  const sched = getSchedule(dateStr);
+  const closing = getClosingHour(dateStr);
+  if (!sched || sched.noData || sched.holiday || !closing) {
+    return {
+      active: false,
+      reason: sched?.holiday ? 'Día no laborable (feriado)' : 'Sin horario registrado',
+      closing: null,
+      riders: [],
+      earlyExit: [],
+      bcWorkers: [],
+      cost: 0
+    };
+  }
+
+  const pcvStaff = [...(sched.pcvCArr || []), ...(sched.pcvB || [])];
+  const eligiblePCV = pcvStaff.filter(c => TRANSPORT_MIRANDA_CODES.includes(c));
+  const bcWorkers = (sched.bcB || [])
+    .filter(c => TRANSPORT_MIRANDA_CODES.includes(c))
+    .map(code => ({ code, name: empName(code), role: empRole(code) }));
+
+  const riders = [];
+  const earlyExit = [];
+
+  eligiblePCV.forEach(code => {
+    const shift = sched.pcvShifts?.[code] || null;
+    const emp = EMPLOYEES[code] || EMPLOYEES_BASE[code];
+    // A partir de enero 2027, el turno de apertura sale más temprano (5:00 p.m.) y NO cuenta con transporte.
+    if (shift && shift.type === 'apertura') {
+      earlyExit.push({
+        code,
+        name: emp.name,
+        role: emp.role,
+        color: emp.color,
+        shiftLabel: shift.label,
+        exitHour: '5:00 p.m.'
+      });
+    } else {
+      riders.push({
+        code,
+        name: emp.name,
+        role: emp.role,
+        color: emp.color,
+        shiftLabel: shift ? shift.label : 'Cierre PCV',
+        exitHour: closing
+      });
+    }
+  });
+
+  const cost = riders.length > 0 ? TRANSPORT_FLAT_COST : 0;
+  return {
+    active: true,
+    reason: null,
+    closing,
+    riders,
+    earlyExit,
+    bcWorkers,
+    cost
+  };
+}
+
+// Vista pública de transporte (sin totales de gasto)
+function renderTransportPublic(container) {
+  const tab = state.pubTransportTab || 'dia';
+  let html = `
+  <div class="section-title">🚗 Transporte</div>
+  <div style="font-size:12px;color:var(--text-sec);margin:-6px 0 12px">CC Parque Cerro Verde → Estación Metro Parque Miranda · Solo hora de cierre</div>
+  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
+    <button onclick="state.pubTransportTab='dia';renderPage('transport')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='dia'?'var(--green)':'var(--border)'};background:${tab==='dia'?'var(--green)':'none'};color:${tab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📅 Día
+    </button>
+    <button onclick="state.pubTransportTab='semana';renderPage('transport')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='semana'?'var(--green)':'var(--border)'};background:${tab==='semana'?'var(--green)':'none'};color:${tab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📆 Semana
+    </button>
+    <button onclick="state.pubTransportTab='mes';renderPage('transport')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${tab==='mes'?'var(--green)':'var(--border)'};background:${tab==='mes'?'var(--green)':'none'};color:${tab==='mes'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      🗓️ Mes
+    </button>
+  </div>`;
+
+  if (tab === 'dia') html += renderTransporteDia(false, 'transport');
+  else if (tab === 'semana') html += renderTransporteSemana(false, 'transport');
+  else html += renderTransporteMes(false);
+
+  container.innerHTML = html;
+}
+
+function renderTransporteModule() {
+  const transportTab = state.transportTab || 'dia';
+  let html = `
+  <div style="font-size:12px;color:var(--text-sec);margin-bottom:10px">Ruta única: <strong>CC Parque Cerro Verde → Estación Metro Parque Miranda</strong> (solo salida al cierre)</div>
+  <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
+    <button onclick="state.transportTab='dia';renderPage('admin')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='dia'?'var(--green)':'var(--border)'};background:${transportTab==='dia'?'var(--green)':'none'};color:${transportTab==='dia'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📅 Día
+    </button>
+    <button onclick="state.transportTab='semana';renderPage('admin')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='semana'?'var(--green)':'var(--border)'};background:${transportTab==='semana'?'var(--green)':'none'};color:${transportTab==='semana'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      📆 Semana
+    </button>
+    <button onclick="state.transportTab='mes';renderPage('admin')"
+      style="flex:1;min-width:70px;padding:8px 6px;border-radius:8px;border:2px solid ${transportTab==='mes'?'var(--green)':'var(--border)'};background:${transportTab==='mes'?'var(--green)':'none'};color:${transportTab==='mes'?'#fff':'var(--text)'};font-weight:600;cursor:pointer;font-size:12px">
+      🗓️ Mes
+    </button>
+  </div>`;
+
+  if (transportTab === 'dia') html += renderTransporteDia(true, 'admin');
+  else if (transportTab === 'semana') html += renderTransporteSemana(true, 'admin');
+  else html += renderTransporteMes(true);
+  return html;
+}
+
+function renderTransporteDia(showCost, pageKey) {
+  const today = REF_TODAY;
+  const stateKey = pageKey === 'admin' ? 'transportDate' : 'pubTransportDate';
+  const dateStr = state[stateKey] || today;
+  const prev = offsetDate(dateStr, -1);
+  const next = offsetDate(dateStr, 1);
+  const dayLabel = formatDateShort(dateStr);
+  const t = getTransportForDay(dateStr);
+
+  let html = `
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <button onclick="state.${stateKey}='${prev}';renderPage('${pageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
+    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${dayLabel}</div>
+    <button onclick="state.${stateKey}='${today}';renderPage('${pageKey}')"
+      style="padding:7px 10px;border-radius:8px;border:none;background:var(--green);color:#fff;cursor:pointer;font-size:12px;font-weight:600">Hoy</button>
+    <button onclick="state.${stateKey}='${next}';renderPage('${pageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
+  </div>`;
+
+  // Tarjeta única CC Parque Cerro Verde -> Estación Metro Parque Miranda
+  html += `<div style="border-left:4px solid #0F766E;background:var(--surface2);border-radius:12px;padding:14px 16px;margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <div>
+        <div style="font-weight:700;font-size:14px;color:#0F766E">🚉 Estación Metro Parque Miranda</div>
+        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">Desde CC Parque Cerro Verde${t.closing ? ` · Cierre: <strong>${t.closing}</strong>` : ''}</div>
+      </div>
+      ${showCost ? `<div style="font-weight:700;font-size:16px;color:#0F766E">${t.cost > 0 ? '$' + t.cost : '—'}</div>` : ''}
+    </div>
+    <div style="margin-top:10px">`;
+
+  if (!t.active) {
+    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">${t.reason} — sin transporte</div>`;
+  } else if (t.riders.length === 0) {
+    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Ningún empleado habilitado sale al cierre hoy</div>`;
+  } else {
+    t.riders.forEach(w => {
+      html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <div style="width:32px;height:32px;border-radius:50%;background:${w.color};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${w.name.substring(0,2).toUpperCase()}</div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:600">${w.name} <span style="font-size:10px;color:var(--text-sec);font-weight:500">· ${w.role}</span></div>
+          <div style="font-size:11px;color:var(--text-sec)">🕐 Salida al cierre: <strong>${w.exitHour}</strong> · ${w.shiftLabel}</div>
+        </div>
+      </div>`;
+    });
+    html += `<div style="margin-top:6px;padding:6px 10px;background:#f0fdf4;border-radius:6px;font-size:11px;color:#166534;font-weight:600">
+      🚗 1 carro · ${t.riders.length} persona${t.riders.length>1?'s':''} al cierre (${t.closing})${showCost ? ' · Tarifa fija $' + TRANSPORT_FLAT_COST : ''}
+    </div>`;
+  }
+  html += `</div></div>`;
+
+  // Quienes salen más temprano (sin transporte, a partir de enero 2027)
+  if (t.earlyExit.length > 0) {
+    html += `<div style="border-left:4px solid #F59E0B;background:#FFFBEB;border-radius:12px;padding:12px 14px;margin-bottom:12px">
+      <div style="font-weight:700;font-size:12px;color:#92400E;margin-bottom:6px">☀️ Salen más temprano — sin transporte</div>`;
+    t.earlyExit.forEach(w => {
+      html += `<div style="font-size:12px;color:#78350F;margin-bottom:3px">• <strong>${w.name}</strong> (${w.role} · ${w.shiftLabel} · sale ${w.exitHour})</div>`;
+    });
+    html += `</div>`;
+  }
+
+  if (showCost) {
+    const totalColor = t.cost > 0 ? '#059669' : '#6B7280';
+    html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${totalColor};margin-bottom:12px">
+      <div>
+        <div style="font-weight:700;font-size:14px">💰 Total del día</div>
+        <div style="font-size:11px;color:var(--text-sec);margin-top:2px">CC Parque Cerro Verde → Metro Parque Miranda</div>
+      </div>
+      <div style="font-weight:800;font-size:22px;color:${totalColor}">${t.cost > 0 ? '$' + t.cost : '—'}</div>
+    </div>`;
+  }
+
+  html += `<div style="padding:10px 12px;background:var(--surface2);border-radius:8px;font-size:11px;color:var(--text-sec);line-height:1.5">
+    <div style="font-weight:600;margin-bottom:4px">ℹ️ Detalles de ruta y excepciones</div>
+    ${t.bcWorkers.length ? `<div>• ${t.bcWorkers.map(b => b.name).join(', ')} — cubre Bello Campo hoy (no sale desde PCV)</div>` : ''}
+    <div>• Wendy Teran (El Hatillo) — transporte particular</div>
+    <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
+    <div>• Samuel Cubero (Parque Miranda) — pendiente de incorporar al horario</div>
+    <div>• El transporte solo retira al personal a la hora de cierre de PCV</div>
+  </div>`;
+
+  return html;
+}
+
+function renderTransporteSemana(showCost, pageKey) {
+  const today = REF_TODAY;
+  const stateKey = pageKey === 'admin' ? 'transportWeekStart' : 'pubTransportWeekStart';
+  if (!state[stateKey]) state[stateKey] = getMondayOfWeek(today);
+  const baseDate = state[stateKey];
+
+  const weekDates = [];
+  for (let i = 0; i < 7; i++) weekDates.push(offsetDate(baseDate, i));
+
+  const prevWeek = offsetDate(baseDate, -7);
+  const nextWeek = offsetDate(baseDate, 7);
+  const thisWeek = getMondayOfWeek(today);
+
+  const weekEnd = weekDates[6];
+  const headerLabel = `${formatDateShort(baseDate).replace(/\d{4}/,'').trim()} – ${formatDateShort(weekEnd)}`;
+
+  let html = `
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <button onclick="state.${stateKey}='${prevWeek}';renderPage('${pageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
+    <div style="flex:1;text-align:center;font-weight:700;font-size:13px;padding:0 4px">${headerLabel}</div>
+    <button onclick="state.${stateKey}='${thisWeek}';renderPage('${pageKey}')"
+      style="padding:7px 10px;border-radius:8px;border:none;background:var(--green);color:#fff;cursor:pointer;font-size:12px;font-weight:600">Actual</button>
+    <button onclick="state.${stateKey}='${nextWeek}';renderPage('${pageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
+  </div>`;
+
+  let weekTotal = 0;
+  const dayNames = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+
+  weekDates.forEach((dateStr, idx) => {
+    const t = getTransportForDay(dateStr);
+    weekTotal += t.cost;
+    const isToday = dateStr === today;
+
+    const costStr = showCost ? (t.cost > 0 ? `$${t.cost}` : '—') : '';
+    const costColor = t.cost > 0 ? '#059669' : 'var(--text-sec)';
+
+    html += `<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;margin-bottom:6px;background:${isToday?'var(--surface2)':'transparent'};border:1px solid ${isToday?'var(--green)':'var(--border)'}">
+      <div style="min-width:34px;text-align:center">
+        <div style="font-size:11px;color:var(--text-sec)">${dayNames[idx]}</div>
+        <div style="font-weight:700;font-size:14px">${parseInt(dateStr.slice(8), 10)}</div>
+      </div>
+      <div style="flex:1">
+        ${t.riders.length > 0
+          ? `<div style="font-size:12px;color:var(--text);font-weight:600">🚉 ${t.riders.map(w => w.name.split(' ')[0]).join(', ')}</div>
+             <div style="font-size:11px;color:var(--text-sec);margin-top:2px">🕐 Cierre ${t.closing}${t.earlyExit.length ? ` · Sin transp. (5 p.m.): ${t.earlyExit.map(w => w.name.split(' ')[0]).join(', ')}` : ''}</div>`
+          : `<div style="font-size:12px;color:var(--text-sec);font-style:italic">${t.reason || 'Sin transporte'}</div>`}
+      </div>
+      ${showCost ? `<div style="font-weight:800;font-size:15px;color:${costColor};min-width:28px;text-align:right">${costStr}</div>` : ''}
+    </div>`;
+  });
+
+  if (showCost) {
+    html += `<div style="margin-top:10px;padding:12px 16px;background:var(--surface2);border-radius:12px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${weekTotal>0?'#059669':'var(--border)'}">
+      <div>
+        <div style="font-weight:700;font-size:14px">💰 Total semana</div>
+        <div style="font-size:11px;color:var(--text-sec)">Lun – Dom · Parque Miranda</div>
+      </div>
+      <div style="font-weight:800;font-size:22px;color:${weekTotal>0?'#059669':'var(--text-sec)'}">${weekTotal > 0 ? '$' + weekTotal : '—'}</div>
+    </div>`;
+  }
+
+  return html;
+}
+
+function renderTransporteMes(showCost) {
+  const today = REF_TODAY;
+  const stateKey = 'transportMonth';
+  if (!state[stateKey]) state[stateKey] = today.slice(0, 7);
+  const ym = state[stateKey];
+  const [year, month] = ym.split('-').map(Number);
+
+  const prevMonth = month === 1
+    ? `${year-1}-12`
+    : `${year}-${String(month-1).padStart(2,'0')}`;
+  const nextMonth = month === 12
+    ? `${year+1}-01`
+    : `${year}-${String(month+1).padStart(2,'0')}`;
+
+  const monthNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthLabel = `${monthNames[month-1]} ${year}`;
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  let grandTotal = 0;
+  let activeDays = 0;
+  const rows = [];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const t = getTransportForDay(dateStr);
+    if (t.riders.length > 0) {
+      grandTotal += t.cost;
+      activeDays++;
+      rows.push({ dateStr, t });
+    }
+  }
+
+  const mesPageKey = showCost ? 'admin' : 'transport';
+
+  let html = `
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <button onclick="state.${stateKey}='${prevMonth}';renderPage('${mesPageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">‹</button>
+    <div style="flex:1;text-align:center;font-weight:700;font-size:15px">${monthLabel}</div>
+    <button onclick="state.${stateKey}='${today.slice(0,7)}';renderPage('${mesPageKey}')"
+      style="padding:7px 10px;border-radius:8px;border:none;background:var(--green);color:#fff;cursor:pointer;font-size:12px;font-weight:600">Actual</button>
+    <button onclick="state.${stateKey}='${nextMonth}';renderPage('${mesPageKey}')"
+      style="padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">›</button>
+  </div>`;
+
+  if (showCost) {
+    html += `<div style="background:var(--surface2);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border:2px solid ${grandTotal>0?'#059669':'var(--border)'};margin-bottom:14px">
+      <div>
+        <div style="font-weight:700;font-size:15px">💰 Total del mes</div>
+        <div style="font-size:11px;color:var(--text-sec)">${monthLabel} · ${activeDays} día${activeDays!==1?'s':''} · Metro Parque Miranda</div>
+      </div>
+      <div style="font-weight:800;font-size:26px;color:${grandTotal>0?'#059669':'var(--text-sec)'}">${grandTotal>0?'$'+grandTotal:'—'}</div>
+    </div>`;
+  }
+
+  if (rows.length === 0) {
+    html += `<div style="text-align:center;color:var(--text-sec);font-size:13px;padding:20px">Sin actividad de transporte este mes</div>`;
+  } else {
+    html += `<div style="font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Desglose por día (salida al cierre)</div>`;
+    rows.forEach(({ dateStr, t }) => {
+      const dayName = formatDateShort(dateStr);
+      const riderNames = t.riders.map(w => w.name.split(' ')[0]).join(', ');
+      html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;margin-bottom:4px;background:var(--surface2)">
+        <div>
+          <div style="font-size:12px;font-weight:600">${dayName} <span style="font-size:11px;font-weight:400;color:var(--text-sec)">· ${t.closing}</span></div>
+          <div style="font-size:11px;color:var(--text-sec)">${riderNames}</div>
+        </div>
+        ${showCost ? `<span style="font-weight:800;font-size:14px;color:#0F766E">$${t.cost}</span>` : `<span style="font-size:11px;font-weight:600;color:#0F766E">${t.riders.length} pers.</span>`}
+      </div>`;
+    });
+  }
 
   return html;
 }
