@@ -13,6 +13,8 @@
   --green-light: #DCFCE7;
   --bg: #F8FAFC;
   --white: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface2: #F1F5F9;
   --text: #0F172A;
   --text-sec: #64748B;
   --blue: #2563EB;
@@ -689,40 +691,22 @@ function countWorkDays(empCode, month) {
     }).length;
 }
 
-// Cuenta días trabajados en un rango de días usando historial + ciclo (misma lógica que nómina)
+// Cuenta días trabajados en un rango de días leyendo directamente del horario real (misma fuente que calendario y nómina)
 function countWorkDaysRange(empCode, year, month, fromDay, toDay) {
-  function isBCOpenLocal(iso, dow) {
-    if (dow === 0 || dow === 6) return false;
-    const sp = SPECIAL_HOURS[iso];
-    if (sp && sp.holiday) return false;
-    if (sp && sp.bc === null) return false;
-    return true;
-  }
   let count = 0;
   for (let d = fromDay; d <= toDay; d++) {
     const iso = `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const date = new Date(year, month - 1, d);
-    const dow = date.getDay();
-    let didWork = false;
-    if (empCode === 'C2') {
-      if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
-        didWork = (NOVEMBER_HISTORY['C2'][d - 15] === 'B');
-      } else {
-        didWork = isBCOpenLocal(iso, dow);
-      }
-    } else {
-      if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
-        const ch = NOVEMBER_HISTORY[empCode] ? NOVEMBER_HISTORY[empCode][d - 15] : 'L';
-        didWork = (ch === 'P' || ch === 'B');
-      } else {
-        const sp = SPECIAL_HOURS[iso];
-        if (sp && sp.holiday) { didWork = false; }
-        else { didWork = cycleWorkDay(empCode, iso); }
-      }
-    }
-    if (didWork) count++;
+    if (getEmployeeStatusOnDate(empCode, iso).status === 'work') count++;
   }
   return count;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 // Devuelve { q1, q2 } días trabajados en cada quincena del mes indicado
@@ -1465,6 +1449,12 @@ function renderDayCards(dateStr) {
     html += `</div></div>`;
   }
 
+  if (sched._observation) {
+    html += `<div style="margin-top:10px;padding:8px 10px;background:#FEF9C3;border:1px solid #FDE047;border-radius:10px;font-size:12px;color:#713F12">
+      <strong>📝 Observación:</strong> ${escapeHtml(sched._observation)}
+    </div>`;
+  }
+
   html += `</div>`; // end bc-day-wrap
 
   return html;
@@ -1648,6 +1638,7 @@ function renderAdminSchedule() {
         <tr><td>BC – Barista</td><td>${(sched.bcB||[]).map(c=>`${empName(c)} (${c})`).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>Libres (C)</td><td>${(sched.freeC||[]).map(c=>empName(c)).join(', ')||'—'}</td><td>${source}</td></tr>
         <tr><td>Libres (B)</td><td>${(sched.freeB||[]).map(c=>empName(c)).join(', ')||'—'}</td><td>${source}</td></tr>
+        ${sched._observation ? `<tr><td>Observación</td><td>${escapeHtml(sched._observation)}</td><td>Local</td></tr>` : ''}
       </tbody>
     </table>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -1741,10 +1732,11 @@ function resetEmployeeNames() {
 }
 
 function openEditModal(dateStr) {
+  const existing = getSchedule(dateStr)?._observation || '';
   document.getElementById('modal-body').innerHTML = `
-    <div class="modal-title">✏️ Añadir observación
+    <div class="modal-title">✏️ Añadir observación</div>
     <p style="font-size:13px;color:var(--text-sec);margin-bottom:12px">Las observaciones se guardan como capa adicional. Los datos originales no se eliminan.</p>
-    <textarea id="obs-input" style="width:100%;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:inherit;font-size:13px;min-height:80px;resize:vertical" placeholder="Escribe tu observación aquí..."></textarea>
+    <textarea id="obs-input" style="width:100%;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:inherit;font-size:13px;min-height:80px;resize:vertical" placeholder="Escribe tu observación aquí...">${escapeHtml(existing)}</textarea>
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn btn-green" style="flex:1;justify-content:center" onclick="saveObservation('${dateStr}')">Guardar</button>
       <button class="btn btn-outline" style="flex:1;justify-content:center" onclick="closeModal()">Cancelar</button>
@@ -1860,43 +1852,14 @@ function renderAdminNomina() {
     return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
   }
 
-  function isBCOpen(iso, dow) {
-    if (dow === 0 || dow === 6) return false;
-    const sp = SPECIAL_HOURS[iso];
-    if (sp && sp.holiday) return false;
-    if (sp && sp.bc === null) return false;
-    return true;
-  }
-
-  // Calcular trabajo real de cada empleado en un rango de días usando historial + ciclo + turnos 2027
+  // Calcular trabajo real de cada empleado leyendo directamente del horario (misma fuente de verdad)
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
     let worked = 0, totalHours = 0, extraHoursTotal = 0;
     const extraDaysList = [];
 
     for (let d = fromDay; d <= toDay; d++) {
       const { dow, iso } = getDayInfo(year, month, d);
-
-      let didWork = false;
-
-      // Dayana (C2): BC fijo Lun–Vie, respetando SPECIAL_HOURS
-      if (code === 'C2') {
-        if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
-          const ch = NOVEMBER_HISTORY['C2'][d - 15];
-          didWork = (ch === 'B');
-        } else {
-          didWork = isBCOpen(iso, dow);
-        }
-      } else {
-        // Resto: historial Nov 15–29, ciclo dinámico desde Nov 30
-        if (year === 2026 && month === 11 && d >= 15 && d <= 29) {
-          const ch = NOVEMBER_HISTORY[code] ? NOVEMBER_HISTORY[code][d - 15] : 'L';
-          didWork = (ch === 'P' || ch === 'B');
-        } else {
-          const sp = SPECIAL_HOURS[iso];
-          if (sp && sp.holiday) { didWork = false; }
-          else { didWork = cycleWorkDay(code, iso); }
-        }
-      }
+      const didWork = getEmployeeStatusOnDate(code, iso).status === 'work';
 
       if (didWork) {
         worked++;
