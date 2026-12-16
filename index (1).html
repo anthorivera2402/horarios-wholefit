@@ -2049,8 +2049,9 @@ function getClosingHour(dateStr) {
   return parts[parts.length - 1].trim();
 }
 
-// Determina quiénes bajan en el transporte ese día según el horario de cierre de PCV.
-// Solo retira personal a la hora de cierre; desde enero 2027, quienes hacen turno de apertura (salen 5:00 p.m.) no cuentan con transporte.
+// Determina quiénes bajan en el transporte ese día según el horario de salida en PCV.
+// En diciembre 2026: quienes salen a las 8:00 p.m. (en noches de cierre 10:00 p.m.) SÍ tienen transporte a las 8:00 p.m., y los del cierre salen a las 10:00 p.m.
+// Desde enero 2027: solo retira al personal de cierre; quienes hacen turno de apertura (salen 5:00 p.m.) no cuentan con transporte.
 function getTransportForDay(dateStr) {
   const sched = getSchedule(dateStr);
   const closing = getClosingHour(dateStr);
@@ -2060,6 +2061,8 @@ function getTransportForDay(dateStr) {
       reason: sched?.holiday ? 'Día no laborable (feriado)' : 'Sin horario registrado',
       closing: null,
       riders: [],
+      riders8pm: [],
+      ridersClosing: [],
       earlyExit: [],
       bcWorkers: [],
       cost: 0
@@ -2072,24 +2075,35 @@ function getTransportForDay(dateStr) {
     .filter(c => TRANSPORT_MIRANDA_CODES.includes(c))
     .map(code => ({ code, name: empName(code), role: empRole(code) }));
 
-  const riders = [];
+  const riders8pm = [];
+  const ridersClosing = [];
   const earlyExit = [];
 
   eligiblePCV.forEach(code => {
     const shift = sched.pcvShifts?.[code] || null;
     const emp = EMPLOYEES[code] || EMPLOYEES_BASE[code];
-    // Quienes salen más temprano (apertura 5:00 p.m. desde enero 2027, o salida 8:00 p.m. en cierres 10:00 p.m. de dic) NO cuentan con transporte de cierre.
-    if (shift && (shift.type === 'apertura' || shift.type === 'early_8pm')) {
+    // Desde enero 2027, el turno de apertura (sale 5:00 p.m.) NO cuenta con transporte.
+    if (shift && shift.type === 'apertura') {
       earlyExit.push({
         code,
         name: emp.name,
         role: emp.role,
         color: emp.color,
         shiftLabel: shift.label,
-        exitHour: shift.type === 'early_8pm' ? '8:00 p.m.' : '5:00 p.m.'
+        exitHour: '5:00 p.m.'
+      });
+    } else if (shift && shift.type === 'early_8pm') {
+      // En diciembre 2026, quienes salen a las 8:00 p.m. SÍ cuentan con transporte a las 8:00 p.m.
+      riders8pm.push({
+        code,
+        name: emp.name,
+        role: emp.role,
+        color: emp.color,
+        shiftLabel: 'Salida 8:00 p.m.',
+        exitHour: '8:00 p.m.'
       });
     } else {
-      riders.push({
+      ridersClosing.push({
         code,
         name: emp.name,
         role: emp.role,
@@ -2100,12 +2114,15 @@ function getTransportForDay(dateStr) {
     }
   });
 
+  const riders = [...riders8pm, ...ridersClosing];
   const cost = riders.length > 0 ? TRANSPORT_FLAT_COST : 0;
   return {
     active: true,
     reason: null,
     closing,
     riders,
+    riders8pm,
+    ridersClosing,
     earlyExit,
     bcWorkers,
     cost
@@ -2199,19 +2216,30 @@ function renderTransporteDia(showCost, pageKey) {
   if (!t.active) {
     html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">${t.reason} — sin transporte</div>`;
   } else if (t.riders.length === 0) {
-    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Ningún empleado habilitado sale al cierre hoy</div>`;
+    html += `<div style="font-size:13px;color:var(--text-sec);font-style:italic">Ningún empleado habilitado usa transporte hoy</div>`;
   } else {
-    t.riders.forEach(w => {
-      html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-        <div style="width:32px;height:32px;border-radius:50%;background:${w.color};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${w.name.substring(0,2).toUpperCase()}</div>
-        <div style="flex:1">
-          <div style="font-size:13px;font-weight:600">${w.name} <span style="font-size:10px;color:var(--text-sec);font-weight:500">· ${w.role}</span></div>
-          <div style="font-size:11px;color:var(--text-sec)">🕐 Salida al cierre: <strong>${w.exitHour}</strong> · ${w.shiftLabel}</div>
-        </div>
-      </div>`;
-    });
+    const renderRiderRow = (w) => `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+      <div style="width:32px;height:32px;border-radius:50%;background:${w.color};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${w.name.substring(0,2).toUpperCase()}</div>
+      <div style="flex:1">
+        <div style="font-size:13px;font-weight:600">${w.name} <span style="font-size:10px;color:var(--text-sec);font-weight:500">· ${w.role}</span></div>
+        <div style="font-size:11px;color:var(--text-sec)">🕐 Salida: <strong>${w.exitHour}</strong> · ${w.shiftLabel}</div>
+      </div>
+    </div>`;
+
+    if (t.riders8pm.length > 0) {
+      html += `<div style="font-size:11px;font-weight:700;color:#92400E;text-transform:uppercase;letter-spacing:.3px;margin:4px 0 6px">🕗 Salida 8:00 p.m.</div>`;
+      t.riders8pm.forEach(w => { html += renderRiderRow(w); });
+      if (t.ridersClosing.length > 0) {
+        html += `<div style="font-size:11px;font-weight:700;color:#0F766E;text-transform:uppercase;letter-spacing:.3px;margin:10px 0 6px;padding-top:8px;border-top:1px dashed var(--border)">🌙 Salida al cierre (${t.closing})</div>`;
+      }
+    }
+    t.ridersClosing.forEach(w => { html += renderRiderRow(w); });
+
+    const tripSummary = t.riders8pm.length > 0 && t.ridersClosing.length > 0
+      ? `2 salidas (8:00 p.m. y ${t.closing}) · ${t.riders.length} personas`
+      : `1 carro · ${t.riders.length} persona${t.riders.length>1?'s':''} (${t.riders8pm.length > 0 ? '8:00 p.m.' : t.closing})`;
     html += `<div style="margin-top:6px;padding:6px 10px;background:#f0fdf4;border-radius:6px;font-size:11px;color:#166534;font-weight:600">
-      🚗 1 carro · ${t.riders.length} persona${t.riders.length>1?'s':''} al cierre (${t.closing})${showCost ? ' · Tarifa fija $' + TRANSPORT_FLAT_COST : ''}
+      🚗 ${tripSummary}${showCost ? ' · Tarifa diaria $' + TRANSPORT_FLAT_COST : ''}
     </div>`;
   }
   html += `</div></div>`;
@@ -2243,7 +2271,8 @@ function renderTransporteDia(showCost, pageKey) {
     <div>• Wendy Teran (El Hatillo) — transporte particular</div>
     <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
     <div>• Samuel Cubero (Parque Miranda) — pendiente de incorporar al horario</div>
-    <div>• El transporte solo retira al personal a la hora de cierre de PCV</div>
+    <div>• En diciembre: quienes salen a las 8:00 p.m. en noches de cierre 10:00 p.m. sí tienen transporte a esa hora</div>
+    <div>• Desde enero 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
   </div>`;
 
   return html;
@@ -2294,8 +2323,11 @@ function renderTransporteSemana(showCost, pageKey) {
       </div>
       <div style="flex:1">
         ${t.riders.length > 0
-          ? `<div style="font-size:12px;color:var(--text);font-weight:600">🚉 ${t.riders.map(w => w.name.split(' ')[0]).join(', ')}</div>
-             <div style="font-size:11px;color:var(--text-sec);margin-top:2px">🕐 Cierre ${t.closing}${t.earlyExit.length ? ` · Sin transp. (${t.earlyExit[0].exitHour}): ${t.earlyExit.map(w => w.name.split(' ')[0]).join(', ')}` : ''}</div>`
+          ? (t.riders8pm.length > 0
+              ? `<div style="font-size:12px;color:#92400E;font-weight:600">🕗 8:00 p.m.: ${t.riders8pm.map(w => w.name.split(' ')[0]).join(', ')}</div>
+                 <div style="font-size:12px;color:var(--text);font-weight:600;margin-top:2px">🌙 ${t.closing}: ${t.ridersClosing.map(w => w.name.split(' ')[0]).join(', ')}</div>`
+              : `<div style="font-size:12px;color:var(--text);font-weight:600">🚉 ${t.riders.map(w => w.name.split(' ')[0]).join(', ')}</div>
+                 <div style="font-size:11px;color:var(--text-sec);margin-top:2px">🕐 Cierre ${t.closing}${t.earlyExit.length ? ` · Sin transp. (${t.earlyExit[0].exitHour}): ${t.earlyExit.map(w => w.name.split(' ')[0]).join(', ')}` : ''}</div>`)
           : `<div style="font-size:12px;color:var(--text-sec);font-style:italic">${t.reason || 'Sin transporte'}</div>`}
       </div>
       ${showCost ? `<div style="font-weight:800;font-size:15px;color:${costColor};min-width:28px;text-align:right">${costStr}</div>` : ''}
@@ -2392,11 +2424,13 @@ function renderTransporteMes(showCost) {
     html += `<div style="font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Desglose por día (salida al cierre)</div>`;
     rows.forEach(({ dateStr, t }) => {
       const dayName = formatDateShort(dateStr);
-      const riderNames = t.riders.map(w => w.name.split(' ')[0]).join(', ');
+      const riderLine = t.riders8pm.length > 0
+        ? `8:00 p.m.: ${t.riders8pm.map(w => w.name.split(' ')[0]).join(', ')} · ${t.closing}: ${t.ridersClosing.map(w => w.name.split(' ')[0]).join(', ')}`
+        : t.riders.map(w => w.name.split(' ')[0]).join(', ');
       html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;margin-bottom:4px;background:var(--surface2)">
         <div>
-          <div style="font-size:12px;font-weight:600">${dayName} <span style="font-size:11px;font-weight:400;color:var(--text-sec)">· ${t.closing}</span></div>
-          <div style="font-size:11px;color:var(--text-sec)">${riderNames}</div>
+          <div style="font-size:12px;font-weight:600">${dayName} <span style="font-size:11px;font-weight:400;color:var(--text-sec)">· ${t.riders8pm.length > 0 ? '8:00 p.m. y ' + t.closing : t.closing}</span></div>
+          <div style="font-size:11px;color:var(--text-sec)">${riderLine}</div>
         </div>
         ${showCost ? `<span style="font-weight:800;font-size:14px;color:#0F766E">$${t.cost}</span>` : `<span style="font-size:11px;font-weight:600;color:#0F766E">${t.riders.length} pers.</span>`}
       </div>`;
