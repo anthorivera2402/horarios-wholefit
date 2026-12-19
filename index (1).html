@@ -458,13 +458,18 @@ const ESQUEMA_5X2_OFF = {
   C1: new Set([3, 7, 12, 13]),
   C3: new Set([0, 5, 6, 10])
 };
-// Excepciones puntuales de trabajo obligatorio (Maikol trabaja sáb 19 dic; Susanna trabaja día extra mié 23 dic)
+// Excepciones puntuales de trabajo obligatorio / día libre (Maikol trabaja sáb 19 dic; Susanna día extra mié 23 dic; Ray trabaja y Maikol libra jue 31 dic)
 const FORCE_WORK_DAYS = {
   '2026-12-19': ['B2'],
-  '2026-12-23': ['B1']
+  '2026-12-23': ['B1'],
+  '2026-12-31': ['B3']
+};
+const FORCE_OFF_DAYS = {
+  '2026-12-31': ['B2']
 };
 
 function cycleWorkDay(code, dateStr) {
+  if (FORCE_OFF_DAYS[dateStr]?.includes(code)) return false;
   if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
   if (dateStr >= ESQUEMA_5X2_START && code in ESQUEMA_5X2_OFF) {
     const days = Math.round((Date.parse(dateStr) - Date.parse(ESQUEMA_5X2_ANCHOR)) / DAY_MS);
