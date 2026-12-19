@@ -450,8 +450,13 @@ const CASHIER_JAN_DAY_ONE = {
   C1: '2026-12-29',
   C3: '2026-12-27'
 };
+// Excepciones puntuales de trabajo obligatorio (ej. Maikol trabaja sáb 19 dic)
+const FORCE_WORK_DAYS = {
+  '2026-12-19': ['B2']
+};
 
 function cycleWorkDay(code, dateStr) {
+  if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
   if (dateStr < NEW_CYCLE_START) {
     const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
     return ((days % 6) + 6) % 6 < 4;
