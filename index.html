@@ -444,19 +444,33 @@ const NEW_CASHIER_DAY_ONE = {
   C1: '2026-12-15',
   C3: '2026-12-17'
 };
-// Ajuste de cajeras PCV desde el 26 dic 2026 para que Wendy (C1) tenga libres sáb 2 y dom 3 ene 2027 (4x2 exacto sin dejar PCV sin cajera).
-const CASHIER_JAN_START = '2026-12-26';
-const CASHIER_JAN_DAY_ONE = {
-  C1: '2026-12-29',
-  C3: '2026-12-27'
+// Esquema 5x2 por turnos de 8 h desde el 26 dic 2026 (ciclo de 14 días anclado al lun 21 dic 2026):
+// - 10 días trabajados (80 h) y 4 días libres cada 14 días (= promedio 40 h/semana).
+// - Máximo 4 días seguidos trabajando, 2 fines de semana completos libres y 2 trabajados al mes para todos.
+// - Wendy (C1) mantiene libres sáb 2 y dom 3 de enero 2027.
+const ESQUEMA_5X2_START = '2026-12-26';
+const ESQUEMA_5X2_ANCHOR = '2026-12-21';
+const ESQUEMA_5X2_OFF = {
+  B1: new Set([3, 8, 12, 13]),
+  B2: new Set([4, 9, 12, 13]),
+  B3: new Set([1, 5, 6, 10]),
+  B4: new Set([2, 5, 6, 11]),
+  C1: new Set([3, 7, 12, 13]),
+  C3: new Set([0, 5, 6, 10])
 };
-// Excepciones puntuales de trabajo obligatorio (ej. Maikol trabaja sáb 19 dic)
+// Excepciones puntuales de trabajo obligatorio (Maikol trabaja sáb 19 dic; Susanna trabaja día extra mié 23 dic)
 const FORCE_WORK_DAYS = {
-  '2026-12-19': ['B2']
+  '2026-12-19': ['B2'],
+  '2026-12-23': ['B1']
 };
 
 function cycleWorkDay(code, dateStr) {
   if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
+  if (dateStr >= ESQUEMA_5X2_START && code in ESQUEMA_5X2_OFF) {
+    const days = Math.round((Date.parse(dateStr) - Date.parse(ESQUEMA_5X2_ANCHOR)) / DAY_MS);
+    const idx = ((days % 14) + 14) % 14;
+    return !ESQUEMA_5X2_OFF[code].has(idx);
+  }
   if (dateStr < NEW_CYCLE_START) {
     const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
     return ((days % 6) + 6) % 6 < 4;
@@ -466,8 +480,7 @@ function cycleWorkDay(code, dateStr) {
     const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
     return BARISTA_56_OFF[idx] === 0;
   }
-  const cashierAnchor = (dateStr >= CASHIER_JAN_START) ? CASHIER_JAN_DAY_ONE[code] : NEW_CASHIER_DAY_ONE[code];
-  const days = Math.round((Date.parse(dateStr) - Date.parse(cashierAnchor)) / DAY_MS);
+  const days = Math.round((Date.parse(dateStr) - Date.parse(NEW_CASHIER_DAY_ONE[code])) / DAY_MS);
   return ((days % 6) + 6) % 6 < 4;
 }
 
@@ -509,7 +522,7 @@ function buildSchedule() {
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
-  const SHIFT_2_START = '2027-01-01';
+  const SHIFT_2_START = '2026-12-26';
   const NO_LATE_CLOSE_DEC = new Set(['B2', 'B3', 'SA']); // Maikol, Ray y Samuel salen máx. 8:00 p.m. en cierres 10:00 p.m. de dic
   const bcQueue = [...BARISTAS];
   const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
@@ -573,18 +586,28 @@ function buildSchedule() {
       });
     }
 
-    // A partir del 1 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
-    if (dateStr >= SHIFT_2_START) {
+    // A partir del 26 de diciembre de 2026: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2; excluye 31 dic de horario reducido 7 h).
+    if (dateStr >= SHIFT_2_START && !SPECIAL_HOURS[dateStr]?.pcv) {
       const tpl = getPCVShiftTemplates(dateStr);
       pcvShifts = {};
-      if (pcvB.length === 2) {
-        const [a, b] = pcvB;
-        const openB = openBal[a] <= openBal[b] ? a : b;
-        const closeB = openB === a ? b : a;
+      if (pcvB.length >= 2) {
+        const sortedB = [...pcvB].sort((a, b) => openBal[a] - openBal[b]);
+        const openB = sortedB[0];
+        const closeB = sortedB[sortedB.length - 1];
         openBal[openB]++;
         openBal[closeB]--;
         pcvShifts[openB] = tpl.apertura;
         pcvShifts[closeB] = tpl.cierre;
+        for (let i = 1; i < sortedB.length - 1; i++) {
+          const midB = sortedB[i];
+          if (openBal[midB] <= 0) {
+            openBal[midB]++;
+            pcvShifts[midB] = tpl.apertura;
+          } else {
+            openBal[midB]--;
+            pcvShifts[midB] = tpl.cierre;
+          }
+        }
       } else {
         pcvB.forEach(c => { pcvShifts[c] = tpl.completo; });
       }
@@ -1648,7 +1671,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--green-dark);font-size:14px;margin-bottom:8px">🌳 Parque Cerro Verde</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Jue</span><span class="daily-row-value">9:00 a.m. – 7:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Vie–Dom</span><span class="daily-row-value">9:00 a.m. – 8:00 p.m.</span></div>
-    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (Ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
+    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (26 dic+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
     <div class="daily-row"><span class="daily-row-label">Navideño</span><span class="daily-row-value">10:00 a.m. – 10:00 p.m.</span></div>
   </div>
   <div class="card">
@@ -1919,9 +1942,9 @@ function renderAdminNomina() {
   const DEC2026_NO_EXTRA = new Set([24,25,31]);
 
   function getExtraHours(year, month, day, dow, empCode, shift) {
-    // Desde enero 2027: en turnos de 8 h (Apertura/Cierre en PCV) no hay horas extra
+    // En turnos de 8 h (Apertura/Cierre en PCV desde el 26 dic 2026) no hay horas extra
+    if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
     if (year >= 2027) {
-      if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
       if (shift && shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
       // BC (Dayana C2 o barista cubriendo BC Lun–Vie)
       return dow === 5 ? 1 : 0;
@@ -1954,7 +1977,7 @@ function renderAdminNomina() {
       if (didWork) {
         worked++;
         const shift = getEmployeeShift(code, iso);
-        const dayHours = (year >= 2027 && shift && (shift.type === 'apertura' || shift.type === 'cierre')) ? 8 : 10;
+        const dayHours = (shift && (shift.type === 'apertura' || shift.type === 'cierre')) ? 8 : 10;
         totalHours += dayHours;
         const eh = getExtraHours(year, month, d, dow, code, shift);
         if (eh > 0) {
@@ -2290,7 +2313,7 @@ function renderTransporteDia(showCost, pageKey) {
     <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
     <div>• Samuel Cubero (Parque Miranda) — pendiente de incorporar al horario</div>
     <div>• En diciembre: quienes salen a las 8:00 p.m. en noches de cierre 10:00 p.m. sí tienen transporte a esa hora</div>
-    <div>• Desde enero 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
+    <div>• Desde el 26 dic: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
   </div>`;
 
   return html;
