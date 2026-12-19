@@ -540,9 +540,14 @@ function buildSchedule() {
     const workBaristas = BARISTAS.filter(code => cycleWorkDay(code, dateStr));
     const isDec10pm = dateStr >= NEW_CYCLE_START && dateStr < SHIFT_2_START && SPECIAL_HOURS[dateStr]?.pcv === '10:00 a.m. – 10:00 p.m.';
 
-    let bcBarista = bcOpen ? bcQueue.find(code => workBaristas.includes(code)) : null;
-    // En noches navideñas de cierre 10:00 p.m. (dic 2026), asegurar que al menos 1 barista en PCV pueda cerrar a las 10:00 p.m. (Susanna o Argenis)
-    if (bcOpen && isDec10pm && bcBarista) {
+    const FORCE_BC_BARISTA = { '2026-12-23': 'B4' };
+    let bcBarista = bcOpen
+      ? ((FORCE_BC_BARISTA[dateStr] && workBaristas.includes(FORCE_BC_BARISTA[dateStr]))
+          ? FORCE_BC_BARISTA[dateStr]
+          : bcQueue.find(code => workBaristas.includes(code)))
+      : null;
+    // En noches navideñas de cierre 10:00 p.m. (dic 2026), asegurar que al menos 1 barista en PCV pueda cerrar a las 10:00 p.m. (Susanna o Argenis), salvo asignación manual
+    if (bcOpen && isDec10pm && bcBarista && !FORCE_BC_BARISTA[dateStr]) {
       const remainingPCV = workBaristas.filter(c => c !== bcBarista);
       if (remainingPCV.every(c => NO_LATE_CLOSE_DEC.has(c))) {
         const altBC = bcQueue.find(c => workBaristas.includes(c) && NO_LATE_CLOSE_DEC.has(c));
