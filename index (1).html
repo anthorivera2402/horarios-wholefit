@@ -444,11 +444,17 @@ const NEW_CASHIER_DAY_ONE = {
   C1: '2026-12-15',
   C3: '2026-12-17'
 };
-// Esquema 5x2 por turnos de 8 h desde el 26 dic 2026 (ciclo de 14 días anclado al lun 21 dic 2026):
+// Ajuste de cajeras PCV del 26 al 31 dic 2026 para mantener libres originales antes del inicio de turnos 8 h el 2 ene 2027.
+const CASHIER_DEC26_START = '2026-12-26';
+const CASHIER_DEC26_DAY_ONE = {
+  C1: '2026-12-29',
+  C3: '2026-12-27'
+};
+// Esquema 5x2 por turnos de 8 h desde el 2 ene 2027 (ciclo de 14 días anclado al lun 21 dic 2026):
 // - 10 días trabajados (80 h) y 4 días libres cada 14 días (= promedio 40 h/semana).
 // - Máximo 4 días seguidos trabajando, 2 fines de semana completos libres y 2 trabajados al mes para todos.
 // - Wendy (C1) mantiene libres sáb 2 y dom 3 de enero 2027.
-const ESQUEMA_5X2_START = '2026-12-26';
+const ESQUEMA_5X2_START = '2027-01-02';
 const ESQUEMA_5X2_ANCHOR = '2026-12-21';
 const ESQUEMA_5X2_OFF = {
   B1: new Set([3, 8, 12, 13]),
@@ -458,18 +464,13 @@ const ESQUEMA_5X2_OFF = {
   C1: new Set([3, 7, 12, 13]),
   C3: new Set([0, 5, 6, 10])
 };
-// Excepciones puntuales de trabajo obligatorio / día libre (Maikol trabaja sáb 19 dic; Susanna día extra mié 23 dic; Ray trabaja y Maikol libra jue 31 dic)
+// Excepciones puntuales de trabajo obligatorio (Maikol trabaja sáb 19 dic; Susanna día extra mié 23 dic)
 const FORCE_WORK_DAYS = {
   '2026-12-19': ['B2'],
-  '2026-12-23': ['B1'],
-  '2026-12-31': ['B3']
-};
-const FORCE_OFF_DAYS = {
-  '2026-12-31': ['B2']
+  '2026-12-23': ['B1']
 };
 
 function cycleWorkDay(code, dateStr) {
-  if (FORCE_OFF_DAYS[dateStr]?.includes(code)) return false;
   if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
   if (dateStr >= ESQUEMA_5X2_START && code in ESQUEMA_5X2_OFF) {
     const days = Math.round((Date.parse(dateStr) - Date.parse(ESQUEMA_5X2_ANCHOR)) / DAY_MS);
@@ -485,7 +486,8 @@ function cycleWorkDay(code, dateStr) {
     const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
     return BARISTA_56_OFF[idx] === 0;
   }
-  const days = Math.round((Date.parse(dateStr) - Date.parse(NEW_CASHIER_DAY_ONE[code])) / DAY_MS);
+  const cashierAnchor = (dateStr >= CASHIER_DEC26_START) ? CASHIER_DEC26_DAY_ONE[code] : NEW_CASHIER_DAY_ONE[code];
+  const days = Math.round((Date.parse(dateStr) - Date.parse(cashierAnchor)) / DAY_MS);
   return ((days % 6) + 6) % 6 < 4;
 }
 
@@ -527,7 +529,7 @@ function buildSchedule() {
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
-  const SHIFT_2_START = '2026-12-26';
+  const SHIFT_2_START = '2027-01-02';
   const NO_LATE_CLOSE_DEC = new Set(['B2', 'B3', 'SA']); // Maikol, Ray y Samuel salen máx. 8:00 p.m. en cierres 10:00 p.m. de dic
   const bcQueue = [...BARISTAS];
   const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
@@ -591,7 +593,7 @@ function buildSchedule() {
       });
     }
 
-    // A partir del 26 de diciembre de 2026: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2; excluye 31 dic de horario reducido 7 h).
+    // A partir del 2 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
     if (dateStr >= SHIFT_2_START && !SPECIAL_HOURS[dateStr]?.pcv) {
       const tpl = getPCVShiftTemplates(dateStr);
       pcvShifts = {};
@@ -1676,7 +1678,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--green-dark);font-size:14px;margin-bottom:8px">🌳 Parque Cerro Verde</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Jue</span><span class="daily-row-value">9:00 a.m. – 7:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Vie–Dom</span><span class="daily-row-value">9:00 a.m. – 8:00 p.m.</span></div>
-    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (26 dic+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
+    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (2 ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
     <div class="daily-row"><span class="daily-row-label">Navideño</span><span class="daily-row-value">10:00 a.m. – 10:00 p.m.</span></div>
   </div>
   <div class="card">
@@ -2318,7 +2320,7 @@ function renderTransporteDia(showCost, pageKey) {
     <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
     <div>• Samuel Cubero (Parque Miranda) — pendiente de incorporar al horario</div>
     <div>• En diciembre: quienes salen a las 8:00 p.m. en noches de cierre 10:00 p.m. sí tienen transporte a esa hora</div>
-    <div>• Desde el 26 dic: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
+    <div>• Desde el 2 ene 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
   </div>`;
 
   return html;
