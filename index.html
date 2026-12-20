@@ -1220,7 +1220,12 @@ function renderMonthly(year, month, selEmp) {
     if (sched.holiday) return { cls:'chip-holiday'+todayCls, lbl: ds.endsWith('-01-01') ? '🎆' : '🎄', tip: ds + ' · Feriado' };
     const st = getEmployeeStatusOnDate(code, ds);
     const dayNum = String(new Date(ds+'T12:00:00').getDate());
-    if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:dayNum, tip: ds + ' · Libre' };
+    if (st.status === 'off') {
+      const lbl = large
+        ? `<span>${dayNum}</span><span style="font-size:8px;font-weight:800;opacity:.85;line-height:1.1;letter-spacing:.2px;text-align:center">DÍA LIBRE</span>`
+        : dayNum;
+      return { cls:'chip-libre'+todayCls, lbl, tip: ds + ' · Día libre' };
+    }
     if (st.status === 'work') {
       const isBC = !!(st.sede && st.sede.includes('Bello'));
       const sedeTag = isBC ? 'BC' : 'PCV';
