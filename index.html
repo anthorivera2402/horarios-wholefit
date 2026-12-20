@@ -1125,21 +1125,37 @@ function renderCalendar(container) {
     <button class="view-tab ${state.calView==='daily'?'active':''}" onclick="setCalView('daily')">Día</button>
   </div>`;
 
-  // Employee filter
+  // Employee filter & quick switcher
+  const activeEmps = Object.entries(EMPLOYEES).filter(([,e]) => !e.pendiente);
   if (selEmp) {
     const emp = EMPLOYEES[selEmp];
-    html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-      <div class="emp-avatar" style="background:${emp.color};width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff">${emp.name.substring(0,2).toUpperCase()}</div>
-      <span style="font-size:13px;font-weight:600">${emp.name}</span>
-      <span class="chip chip-green" style="font-size:10px">${emp.role}</span>
-      <button onclick="state.selectedEmployee=null;renderPage('calendar')" style="margin-left:auto;background:none;border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;color:var(--text-sec)">✕ Todos</button>
-    </div>`;
+    html += `<div style="margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <div class="emp-avatar" style="background:${emp.color};width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex-shrink:0">${emp.name.substring(0,2).toUpperCase()}</div>
+        <span style="font-size:13px;font-weight:700">${emp.name}</span>
+        <span class="chip chip-green" style="font-size:10px">${emp.role}</span>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:4px">
+          <button onclick="cycleCalEmployee(-1)" title="Empleado anterior"
+            style="background:var(--white);border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text)">‹</button>
+          <button onclick="cycleCalEmployee(1)" title="Siguiente empleado"
+            style="background:var(--white);border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text)">›</button>
+          <button onclick="state.selectedEmployee=null;renderPage('calendar')"
+            style="background:none;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;color:var(--text-sec)">✕ Todos</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px">`;
+    activeEmps.forEach(([code, e]) => {
+      const isActive = code === selEmp;
+      html += `<button onclick="state.selectedEmployee='${code}';renderPage('calendar')"
+        style="background:${isActive ? e.color : e.color + '1A'};border:1px solid ${isActive ? e.color : e.color + '44'};border-radius:16px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;color:${isActive ? '#fff' : e.color}">
+        ${e.name.split(' ')[0]}</button>`;
+    });
+    html += `</div></div>`;
   } else {
     html += `<div style="margin-bottom:10px">
       <div style="font-size:11px;color:var(--text-sec);margin-bottom:6px">Filtrar por empleado</div>
       <div style="display:flex;flex-wrap:wrap;gap:5px">`;
-    Object.entries(EMPLOYEES).forEach(([code, emp]) => {
-      if (emp.pendiente) return;
+    activeEmps.forEach(([code, emp]) => {
       html += `<button onclick="state.selectedEmployee='${code}';renderPage('calendar')"
         style="background:${emp.color}22;border:1px solid ${emp.color}44;border-radius:16px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;color:${emp.color}">
         ${emp.name}</button>`;
@@ -1152,6 +1168,15 @@ function renderCalendar(container) {
   else html += renderDailyView(state.calSelectedDate || REF_TODAY);
 
   container.innerHTML = html;
+}
+
+function cycleCalEmployee(dir) {
+  const codes = Object.entries(EMPLOYEES).filter(([,e]) => !e.pendiente).map(([c]) => c);
+  if (!codes.length) return;
+  const idx = codes.indexOf(state.selectedEmployee);
+  const nextIdx = (idx === -1) ? 0 : (idx + dir + codes.length) % codes.length;
+  state.selectedEmployee = codes[nextIdx];
+  renderPage('calendar');
 }
 
 function setCalView(v) {
