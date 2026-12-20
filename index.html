@@ -450,9 +450,10 @@ const CASHIER_DEC26_DAY_ONE = {
   C1: '2026-12-29',
   C3: '2026-12-27'
 };
-// Esquema 5x2 por turnos de 8 h desde el 2 ene 2027 (ciclo de 14 días anclado al lun 21 dic 2026):
-// - 10 días trabajados (80 h) y 4 días libres cada 14 días (= promedio 40 h/semana).
-// - Máximo 4 días seguidos trabajando, 2 fines de semana completos libres y 2 trabajados al mes para todos.
+// Esquema por turnos de 8 h desde el 2 ene 2027 (ciclo de 14 días anclado al lun 21 dic 2026):
+// - Baristas (B1..B4): 10 días trabajados y 4 libres cada 14 días, máx. 4 días seguidos, 2 fines de semana libres/mes.
+// - Cajeras PCV (C1, C3): 9 días trabajados y 5 libres cada 14 días (día libre extra en viernes, nunca seguido a otro libre)
+//   para bajar a ~42.5 h/sem (sem. 5 d/48 h y 4 d/37 h), máx. 3 días seguidos, 0 días sin cajera y 2 fines de semana libres/mes.
 // - Wendy (C1) mantiene libres sáb 2 y dom 3 de enero 2027.
 const ESQUEMA_5X2_START = '2027-01-02';
 const ESQUEMA_5X2_ANCHOR = '2026-12-21';
@@ -461,8 +462,8 @@ const ESQUEMA_5X2_OFF = {
   B2: new Set([1, 5, 6, 10]),
   B3: new Set([4, 9, 12, 13]),
   B4: new Set([2, 5, 6, 11]),
-  C1: new Set([3, 7, 12, 13]),
-  C3: new Set([0, 5, 6, 10])
+  C1: new Set([2, 4, 8, 12, 13]),
+  C3: new Set([1, 5, 6, 9, 11])
 };
 // Excepciones puntuales de trabajo obligatorio (Maikol trabaja sáb 19 dic; Susanna día extra mié 23 dic)
 const FORCE_WORK_DAYS = {
