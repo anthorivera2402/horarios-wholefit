@@ -173,9 +173,9 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 .ec-month-days-lg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
 .ec-month-dow-lg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px}
 .ec-month-dow-label-lg{font-size:12px;font-weight:700;color:var(--text-sec);text-align:center;padding:4px 0;text-transform:uppercase}
-.ec-month-chip-lg{height:48px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;font-weight:800;cursor:pointer;transition:transform .15s;gap:2px}
+.ec-month-chip-lg{min-height:56px;padding:4px 2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;font-weight:800;cursor:pointer;transition:transform .15s;gap:1px}
 .ec-month-chip-lg:hover{transform:scale(1.05)}
-.ec-month-empty-lg{height:48px}
+.ec-month-empty-lg{min-height:56px}
 .ec-month-chip-lg.chip-bc{background:#DBEAFE;color:#1D4ED8}
 .ec-month-chip-lg.chip-pcv{background:#D1FAE5;color:#065F46}
 .ec-month-chip-lg.chip-libre{background:#FEF9C3;color:#854D0E}
@@ -247,8 +247,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
   .emp-selector{grid-template-columns:1fr 1fr}
   .ec-day-chip{width:28px;height:28px;font-size:9px}
   .ec-day-col{min-width:30px}
-  .ec-month-chip-lg{height:40px;font-size:12px}
-  .ec-month-empty-lg{height:40px}
+  .ec-month-chip-lg{min-height:48px;font-size:12px}
+  .ec-month-empty-lg{min-height:48px}
 }
 /* EMPTY STATE */
 .empty-state{text-align:center;padding:32px 20px;color:var(--text-sec)}
@@ -1098,7 +1098,7 @@ function renderWeeklySummaryForEmployee(empCode, fromDate) {
     else if (st.status === 'holiday') dot = '<span style="color:#EF4444">✕</span>';
     const dayInfo = (st.status === 'work' && shift)
       ? `PCV · ${shift.short}`
-      : (st.status === 'work' && st.sede ? `${st.sede.includes('Cerro') ? 'PCV' : 'BC'}` : st.label);
+      : (st.status === 'work' && st.sede ? (st.sede.includes('Cerro') ? 'PCV' : 'BC · ⏰ 8–6') : st.label);
 
     html += `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:6px;${isToday?'background:var(--green-light);font-weight:600':''}">
       <span style="font-size:12px">${days[i]} ${cur.getDate()}</span>
@@ -1222,12 +1222,26 @@ function renderMonthly(year, month, selEmp) {
     const dayNum = String(new Date(ds+'T12:00:00').getDate());
     if (st.status === 'off') return { cls:'chip-libre'+todayCls, lbl:dayNum, tip: ds + ' · Libre' };
     if (st.status === 'work') {
-      const isBC = st.sede && st.sede.includes('Bello');
+      const isBC = !!(st.sede && st.sede.includes('Bello'));
+      const sedeTag = isBC ? 'BC' : 'PCV';
       const shift = getEmployeeShift(code, ds);
-      const lbl = (large && shift)
-        ? `<span>${dayNum}</span><span style="font-size:9px;font-weight:700;opacity:.85;line-height:1">${shift.compact}</span>`
+      const fullHours = isBC ? (getBCHours(ds) || '8:00 a.m. – 6:00 p.m.') : (shift ? shift.hours : (getPCVHours(ds) || ''));
+      let compactHours = '';
+      if (isBC) {
+        const m = fullHours.match(/\d+(?=:00)/g);
+        compactHours = (m && m.length >= 2) ? `${m[0]}–${m[1]}` : '8–6';
+      } else if (shift && shift.compact) {
+        compactHours = shift.compact;
+      } else if (fullHours) {
+        const m = fullHours.match(/\d+(?=:00)/g);
+        if (m && m.length >= 2) compactHours = `${m[0]}–${m[1]}`;
+      }
+      const lbl = large
+        ? `<span>${dayNum}</span>${compactHours ? `<span style="font-size:9px;font-weight:700;opacity:.9;line-height:1.1">${compactHours}</span>` : ''}<span style="font-size:8px;font-weight:800;opacity:.75;line-height:1;letter-spacing:.3px">${sedeTag}</span>`
         : dayNum;
-      const tip = shift ? `${ds} · PCV ${shift.label} (${shift.hours})` : `${ds} · ${st.sede || ''}`;
+      const tip = isBC
+        ? `${ds} · Bello Campo (${fullHours})`
+        : (shift ? `${ds} · PCV ${shift.label} (${shift.hours})` : `${ds} · Parque Cerro Verde${fullHours ? ' (' + fullHours + ')' : ''}`);
       return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl, tip };
     }
     return { cls:'chip-nd'+todayCls, lbl:dayNum, tip: ds };
@@ -1568,14 +1582,15 @@ function renderDayCards(dateStr) {
   if (bcClosed) {
     html += `<p style="font-size:11px;color:var(--text-sec);margin-top:8px;text-align:center">🔒 No opera hoy</p>`;
   } else {
+    const bcShift = { type: 'completo', label: 'Bello Campo', short: '⏰ 8–6', hours: bcH || '8:00 a.m. – 6:00 p.m.' };
     if (bcCArrDisp.length) {
       html += `<div class="bc-section-label">Cajera${bcCArrDisp.length>1?'s':''}</div><div class="bc-bubbles">`;
-      bcCArrDisp.forEach(c => { html += empBubble(c); });
+      bcCArrDisp.forEach(c => { html += empBubble(c, bcShift); });
       html += `</div>`;
     }
     if ((sched.bcB||[]).length) {
       html += `<div class="bc-section-label">Barista${(sched.bcB||[]).length>1?'s':''}</div><div class="bc-bubbles">`;
-      (sched.bcB||[]).forEach(c => { html += empBubble(c); });
+      (sched.bcB||[]).forEach(c => { html += empBubble(c, bcShift); });
       html += `</div>`;
     }
     if (!bcCArrDisp.length && !(sched.bcB||[]).length) {
