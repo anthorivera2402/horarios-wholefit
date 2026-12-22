@@ -470,8 +470,13 @@ const FORCE_WORK_DAYS = {
   '2026-12-19': ['B2'],
   '2026-12-23': ['B1']
 };
+// Excepciones puntuales de día libre (Argenis libra jue 31 dic para evitar 8 días sin libre al cruzar a enero; quedan Susanna y Ray en PCV)
+const FORCE_OFF_DAYS = {
+  '2026-12-31': ['B4']
+};
 
 function cycleWorkDay(code, dateStr) {
+  if (FORCE_OFF_DAYS[dateStr]?.includes(code)) return false;
   if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
   if (dateStr >= ESQUEMA_5X2_START && code in ESQUEMA_5X2_OFF) {
     const days = Math.round((Date.parse(dateStr) - Date.parse(ESQUEMA_5X2_ANCHOR)) / DAY_MS);
