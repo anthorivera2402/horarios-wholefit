@@ -376,7 +376,7 @@ const EMPLOYEES_BASE = {
   B2: { name: 'Maikol Ruiz',      role: 'Barista', color: '#059669', ubicacion: 'Estación Metro Parque Miranda' },
   B3: { name: 'Ray Minda',        role: 'Barista', color: '#DC2626', ubicacion: 'Estación Metro Parque Miranda' },
   B4: { name: 'Argenis Torreyes', role: 'Barista', color: '#0F766E', ubicacion: 'Estación Metro Parque Miranda' },
-  SA: { name: 'Samuel Cubero',    role: 'Barista', color: '#6366F1', ubicacion: 'Estación Metro Parque Miranda', pendiente: true }
+  SA: { name: 'Samuel Cubero',    role: 'Barista', color: '#6366F1', ubicacion: 'Estación Metro Parque Miranda', startDate: '2027-01-04' }
 };
 // Nombres editables desde localStorage (solo el nombre, el resto no cambia)
 const customNames = JSON.parse(localStorage.getItem('wf_names_4x2') || '{}');
@@ -462,10 +462,11 @@ const CASHIER_DEC26_DAY_ONE = {
   C3: '2026-12-27'
 };
 // Esquema por turnos de 8 h desde el 2 ene 2027 (ciclo de 14 días anclado al lun 21 dic 2026):
-// - Baristas (B1..B4): 10 días trabajados y 4 libres cada 14 días, máx. 4 días seguidos, 2 fines de semana libres/mes.
+// - Baristas (B1..B4, y SA desde el 4 ene 2027): 10 días trabajados y 4 libres cada 14 días, máx. 4 días seguidos, 2 fines de semana libres/mes.
 // - Cajeras PCV (C1, C3): 9 días trabajados y 5 libres cada 14 días (día libre extra en viernes, nunca seguido a otro libre)
 //   para bajar a ~42.5 h/sem (sem. 5 d/48 h y 4 d/37 h), máx. 3 días seguidos, 0 días sin cajera y 2 fines de semana libres/mes.
-// - Wendy (C1) mantiene libres sáb 2 y dom 3 de enero 2027.
+// - Wendy (C1) mantiene libres sáb 2 y dom 3 de enero 2027; Samuel (SA) se reintegra el lun 4 de enero 2027.
+const SAMUEL_START = '2027-01-04';
 const ESQUEMA_5X2_START = '2027-01-02';
 const ESQUEMA_5X2_ANCHOR = '2026-12-21';
 const ESQUEMA_5X2_OFF = {
@@ -473,6 +474,7 @@ const ESQUEMA_5X2_OFF = {
   B2: new Set([1, 5, 6, 10]),
   B3: new Set([4, 9, 12, 13]),
   B4: new Set([2, 5, 6, 11]),
+  SA: new Set([3, 7, 12, 13]),
   C1: new Set([2, 4, 8, 12, 13]),
   C3: new Set([1, 5, 6, 9, 11])
 };
@@ -509,6 +511,7 @@ function cycleWorkDay(code, dateStr) {
 }
 
 const CASHIERS = Object.keys(EMPLOYEES_BASE).filter(code => EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
+const BARISTAS_BASE = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente && !EMPLOYEES_BASE[code].startDate);
 const BARISTAS = Object.keys(EMPLOYEES_BASE).filter(code => !EMPLOYEES_BASE[code].sedeFija && !EMPLOYEES_BASE[code].pendiente);
 
 // Registro del 15 al 29 de noviembre, en el orden de las columnas de la tabla.
@@ -539,17 +542,17 @@ function buildSchedule() {
   for (let day = 15; day <= 29; day++) {
     const codesAt = (codes, status) => codes.filter(code => NOVEMBER_HISTORY[code][day - 15] === status);
     schedule[isoDate(2026, 11, day)] = {
-      pcvCArr: codesAt(CASHIERS, 'P'), pcvB: codesAt(BARISTAS, 'P'),
-      bcC: codesAt(CASHIERS, 'B')[0] || null, bcB: codesAt(BARISTAS, 'B'),
-      freeC: codesAt(CASHIERS, 'L'), freeB: codesAt(BARISTAS, 'L')
+      pcvCArr: codesAt(CASHIERS, 'P'), pcvB: codesAt(BARISTAS_BASE, 'P'),
+      bcC: codesAt(CASHIERS, 'B')[0] || null, bcB: codesAt(BARISTAS_BASE, 'B'),
+      freeC: codesAt(CASHIERS, 'L'), freeB: codesAt(BARISTAS_BASE, 'L')
     };
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
   const SHIFT_2_START = '2027-01-02';
   const NO_LATE_CLOSE_DEC = new Set(['B2', 'B3', 'SA']); // Maikol, Ray y Samuel salen máx. 8:00 p.m. en cierres 10:00 p.m. de dic
-  const bcQueue = [...BARISTAS];
-  const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, C1: 0, C3: 0 };
+  const bcQueue = [...BARISTAS_BASE];
+  const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, SA: 0, C1: 0, C3: 0 };
 
   function getPCVShiftTemplates(dateStr) {
     const dow = new Date(dateStr + 'T12:00:00').getDay();
@@ -572,9 +575,11 @@ function buildSchedule() {
       continue;
     }
     const bcOpen = getBCHours(dateStr) !== null;
+    if (dateStr === SAMUEL_START && !bcQueue.includes('SA')) bcQueue.push('SA');
     // C2 cubre BC en su horario de apertura y descansa los fines de semana.
     const workCashiers = CASHIERS.filter(code => code === 'C2' ? bcOpen : cycleWorkDay(code, dateStr));
-    const workBaristas = BARISTAS.filter(code => cycleWorkDay(code, dateStr));
+    const activeBaristas = BARISTAS.filter(code => !EMPLOYEES_BASE[code].startDate || dateStr >= EMPLOYEES_BASE[code].startDate);
+    const workBaristas = activeBaristas.filter(code => cycleWorkDay(code, dateStr));
     const isDec10pm = dateStr >= NEW_CYCLE_START && dateStr < SHIFT_2_START && SPECIAL_HOURS[dateStr]?.pcv === '10:00 a.m. – 10:00 p.m.';
 
     const FORCE_BC_BARISTA = { '2026-12-23': 'B4' };
@@ -654,7 +659,7 @@ function buildSchedule() {
       bcC: bcOpen ? 'C2' : null,
       bcB: bcBarista ? [bcBarista] : [],
       freeC: CASHIERS.filter(code => !workCashiers.includes(code)),
-      freeB: BARISTAS.filter(code => !workBaristas.includes(code)),
+      freeB: activeBaristas.filter(code => !workBaristas.includes(code)),
       ...(pcvShifts ? { pcvShifts } : {})
     };
   }
@@ -741,6 +746,9 @@ function getEmployeeStatusOnDate(empCode, dateStr) {
   const sched = getSchedule(dateStr);
   if (!sched) return { status: 'no-data', label: 'Sin información', sede: null };
   if (sched.noData) return { status: 'no-data', label: 'Sin planificación registrada', sede: null };
+  if (EMPLOYEES_BASE[empCode]?.startDate && dateStr < EMPLOYEES_BASE[empCode].startDate) {
+    return { status: 'no-data', label: 'Se incorpora el 4 ene 2027', sede: null };
+  }
   if (sched.holiday) return { status: 'holiday', label: 'Día no laborable', sede: null };
 
   const inPCV = sched.pcvC === empCode || (sched.pcvCArr || []).includes(empCode) || (sched.pcvB || []).includes(empCode);
@@ -1266,7 +1274,7 @@ function renderMonthly(year, month, selEmp) {
         : (shift ? `${ds} · PCV ${shift.label} (${shift.hours})` : `${ds} · Parque Cerro Verde${fullHours ? ' (' + fullHours + ')' : ''}`);
       return { cls:(isBC ? 'chip-bc' : 'chip-pcv')+todayCls, lbl, tip };
     }
-    return { cls:'chip-nd'+todayCls, lbl:dayNum, tip: ds };
+    return { cls:'chip-nd'+todayCls, lbl:dayNum, tip: ds + (st.label ? ' · ' + st.label : '') };
   }
 
   // Legend
@@ -1981,6 +1989,7 @@ const PAYROLL_CONFIG = {
   B2: { cash: 170, euros: 100, extraHour: 5, grupo: 'C' },
   B3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
   B4: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  SA: { cash: 170, euros: 100, extraHour: 5, grupo: 'C', startDate: '2027-01-04' },
   C1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
   C2: { cash: 220, euros: 100, extraHour: 5, grupo: 'B' },
   C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
@@ -2308,12 +2317,18 @@ function renderAdminNomina() {
   // ── Totales globales ─────────────────────────────────────────────
   let totalCash = 0, totalEurosBase = 0, totalDaysAdj = 0, totalEurosExtra = 0;
 
-  const codes = ['B1','B3','B4','C1','C3','C2','B2'];
-  const groups = { A: ['B1','B3','B4','C1','C3'], B: ['C2'], C: ['B2'] };
+  const periodEndIso = `${year}-${String(month).padStart(2,'0')}-${String(toDay).padStart(2,'0')}`;
+  const includeSA = periodEndIso >= SAMUEL_START;
+  const codes = includeSA ? ['B1','B3','B4','C1','C3','C2','B2','SA'] : ['B1','B3','B4','C1','C3','C2','B2'];
+  const groups = {
+    A: ['B1','B3','B4','C1','C3'],
+    B: ['C2'],
+    C: includeSA ? ['B2','SA'] : ['B2']
+  };
   const groupLabels = {
     A: '👥 Grupo A — $150 cash · 250 € en Bs /mes',
     B: '👤 Grupo B — $440 cash · 200 € en Bs /mes',
-    C: '👤 Grupo C — $340 cash · 200 € en Bs /mes',
+    C: `${includeSA ? '👥' : '👤'} Grupo C — $340 cash · 200 € en Bs /mes`,
   };
 
   // ── Calcular todo primero y guardar contexto para recálculo en vivo ─
@@ -2400,13 +2415,13 @@ function renderAdminNomina() {
   html += `
   <div style="background:var(--bg-secondary,#f8f9fa);border-radius:12px;padding:14px;margin-top:16px">
     <div style="font-size:13px;font-weight:600;color:#444;margin-bottom:10px">Resumen total a pagar</div>
-    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash total (7 empleados activos)</span><span id="nom-sum-cash" style="font-weight:600">$${fmtNominaNum(totalCash)}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash total (${codes.length} empleados activos)</span><span id="nom-sum-cash" style="font-weight:600">$${fmtNominaNum(totalCash)}</span></div>
     <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs — fijo quincena</span><span id="nom-sum-euros-base" style="font-weight:600">${fmtNominaNum(totalEurosBase)} €</span></div>
     <div id="nom-sum-days-adj-row" style="display:${Math.abs(totalDaysAdj) >= 0.005 ? 'flex' : 'none'};justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:${sumAdjColor}">En Bs — ajuste días</span><span id="nom-sum-days-adj" style="font-weight:600;color:${sumAdjColor}">${fmtSignedEur(totalDaysAdj)}</span></div>
     <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">En Bs — extras horas</span><span id="nom-sum-euros-extra" style="font-weight:600;color:#b45309">+${fmtNominaNum(totalEurosExtra)} €</span></div>
     <div style="height:1px;background:var(--border,#ddd);margin:8px 0"></div>
     <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span id="nom-sum-total-bs" style="color:#1d4ed8">${fmtNominaNum(grandTotalBs)} €</span></div>
-    <div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel no incluido — pendiente de incorporar al horario</div>
+    ${includeSA ? '' : `<div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel se incorpora a partir de la 1ra quincena de Enero 2027 (04/01)</div>`}
   </div>`;
 
   return html;
@@ -2652,7 +2667,7 @@ function renderTransporteDia(showCost, pageKey) {
     ${t.bcWorkers.length ? `<div>• ${t.bcWorkers.map(b => b.name).join(', ')} — cubre Bello Campo hoy (no sale desde PCV)</div>` : ''}
     <div>• Wendy Teran (El Hatillo) — transporte particular</div>
     <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
-    <div>• Samuel Cubero (Parque Miranda) — pendiente de incorporar al horario</div>
+    ${dateStr < SAMUEL_START ? `<div>• Samuel Cubero (Parque Miranda) — se incorpora al horario el 4 de enero de 2027</div>` : ''}
     <div>• En diciembre: quienes salen a las 8:00 p.m. en noches de cierre 10:00 p.m. sí tienen transporte a esa hora</div>
     <div>• Desde el 2 ene 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
   </div>`;
