@@ -402,6 +402,8 @@ const SPECIAL_HOURS = {
   '2026-12-23': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
   '2026-12-25': { pcv: null, bc: null, holiday: true },
+  '2026-12-26': { pcv: '10:00 a.m. – 8:00 p.m.', bc: null },
+  '2026-12-27': { pcv: '10:00 a.m. – 8:00 p.m.', bc: null },
   '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
   '2027-01-01': { pcv: null, bc: null, holiday: true }
 };
@@ -549,7 +551,7 @@ function buildSchedule() {
   }
 
   // El siguiente turno de BC le toca al primer barista disponible de la cola.
-  const SHIFT_2_START = '2027-01-02';
+  const SHIFT_2_START = '2027-01-04';
   const NO_LATE_CLOSE_DEC = new Set(['B2', 'B3', 'SA']); // Maikol, Ray y Samuel salen máx. 8:00 p.m. en cierres 10:00 p.m. de dic
   const bcQueue = [...BARISTAS_BASE];
   const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, SA: 0, C1: 0, C3: 0 };
@@ -615,7 +617,7 @@ function buildSchedule() {
       });
     }
 
-    // A partir del 2 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
+    // A partir del 4 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
     if (dateStr >= SHIFT_2_START && !SPECIAL_HOURS[dateStr]?.pcv) {
       const tpl = getPCVShiftTemplates(dateStr);
       pcvShifts = {};
@@ -1769,7 +1771,7 @@ function renderVenues(container) {
     <div style="font-weight:700;color:var(--green-dark);font-size:14px;margin-bottom:8px">🌳 Parque Cerro Verde</div>
     <div class="daily-row"><span class="daily-row-label">Lun–Jue</span><span class="daily-row-value">9:00 a.m. – 7:00 p.m.</span></div>
     <div class="daily-row"><span class="daily-row-label">Vie–Dom</span><span class="daily-row-value">9:00 a.m. – 8:00 p.m.</span></div>
-    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (2 ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
+    <div class="daily-row"><span class="daily-row-label">Turnos 8 h (4 ene 2027+)</span><span class="daily-row-value">Apertura 9–5 · Cierre 11–7 (L–J) / 12–8 (V–D)</span></div>
     <div class="daily-row"><span class="daily-row-label">Navideño</span><span class="daily-row-value">10:00 a.m. – 10:00 p.m.</span></div>
   </div>
   <div class="card">
@@ -2269,15 +2271,15 @@ function renderAdminNomina() {
 
   // ── Reglas especiales diciembre 2026 ────────────────────────────
   const DEC2026_EXTENDED = new Set([4,5,6,11,12,13,18,19,20,21,22,23]);
-  const DEC2026_NO_EXTRA = new Set([24,25,31]);
+  const DEC2026_NO_EXTRA = new Set([24,25,26,27,31]);
 
   function getExtraHours(year, month, day, dow, empCode, shift, isBC) {
     // Bello Campo opera siempre 8:00 a.m. – 6:00 p.m. (10 h, sin horario extendido de 10 p.m. ni hora extra de viernes)
     if (isBC) return 0;
-    // En PCV con turnos de 8 h (Apertura/Cierre desde 2 ene 2027) no hay horas extra
+    // En PCV con turnos de 8 h (Apertura/Cierre desde 4 ene 2027) no hay horas extra
     if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
     if (year >= 2027) {
-      if (shift && shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
+      if (!shift || shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
       return 0;
     }
     if (year === 2026 && month === 12) {
@@ -2677,7 +2679,7 @@ function renderTransporteDia(showCost, pageKey) {
     <div>• Dayana Lopez (Bello Campo) — no requiere transporte</div>
     ${dateStr < SAMUEL_START ? `<div>• Samuel Cubero (Parque Miranda) — se incorpora al horario el 4 de enero de 2027</div>` : ''}
     <div>• En diciembre: quienes salen a las 8:00 p.m. en noches de cierre 10:00 p.m. sí tienen transporte a esa hora</div>
-    <div>• Desde el 2 ene 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
+    <div>• Desde el 4 ene 2027: solo retira al personal de cierre (turno apertura 5:00 p.m. no cuenta con transporte)</div>
   </div>`;
 
   return html;
