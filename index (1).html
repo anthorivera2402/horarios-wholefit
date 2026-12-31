@@ -388,10 +388,9 @@ let EMPLOYEES = Object.fromEntries(
 // FECHAS (-04:00 VENEZUELA) Y HORARIOS EN MINUTOS 24H
 // ═══════════════════════════════════════════════
 const DAY_MS = 86400000;
-const LUNCH_BREAK_MIN = 60;        // 1 hora de almuerzo en jornadas reducidas >= 6 h
+const LUNCH_BREAK_MIN = 60;        // 1 hora de almuerzo descontada automáticamente
 const LUNCH_MIN_SHIFT_MIN = 360;   // No descontar almuerzo en turnos cortos (< 6 h)
-const FULL_STORE_GROSS_MIN = 600;  // Jornada completa de tienda = 10 h brutas (BC 8–6, PCV 9–7, 10–8) -> 8 h netas, 0 h extra
-const STANDARD_DAY_NET_MIN = 480;  // Jornada estándar diaria = 8 horas netas por empleado
+const STANDARD_DAY_NET_MIN = 480;  // Jornada estándar: 8 horas netas por día (Opción B)
 
 function parseDateVE(dateStr) {
   return new Date(`${dateStr}T00:00:00-04:00`);
@@ -428,54 +427,15 @@ function formatRange12h(startMin, endMin) {
   return `${formatMin12h(startMin)} – ${formatMin12h(endMin)}`;
 }
 
-// Calcula horas brutas, horas netas (8 h estándar) y horas extra en minutos (formato 24h)
-// - Turnos de 8 h (Apertura 9–5 / Cierre 11–7 / 12–8 desde 4 ene 2027): 8 h netas exactas, 0 h extra.
-// - Jornada completa de tienda (10 h brutas: BC 8–6, PCV 9–7, 10–8): 8 h netas regulares, 0 h extra; todo exceso > 10 h brutas suma hora extra (ej. 9–8 = +1h, 10–10 = +2h).
-// - Jornadas reducidas (6 h a <10 h, ej. 24/12 y 31/12 10–5 = 7 h): descuenta 1 h de almuerzo, 0 h extra.
-// - Turnos cortos (< 6 h): no descuenta almuerzo (nunca negativo).
-function calcShiftMinutes(startMin, endMin, shiftType) {
+// Calcula horas brutas, almuerzo, horas netas y horas extra en minutos (formato 24h, Opción B)
+function calcShiftMinutes(startMin, endMin) {
   const grossMin = Math.max(0, endMin - startMin);
-  if (shiftType === 'apertura' || shiftType === 'cierre') {
-    const netMin = Math.min(STANDARD_DAY_NET_MIN, grossMin);
-    const extraMin = Math.max(0, grossMin - STANDARD_DAY_NET_MIN);
-    return {
-      grossMin,
-      lunchMin: 0,
-      netMin,
-      extraMin,
-      grossHours: Math.round((grossMin / 60) * 100) / 100,
-      netHours: Math.round((netMin / 60) * 100) / 100,
-      extraHours: Math.round((extraMin / 60) * 100) / 100
-    };
-  }
-  if (grossMin < LUNCH_MIN_SHIFT_MIN) {
-    return {
-      grossMin,
-      lunchMin: 0,
-      netMin: grossMin,
-      extraMin: 0,
-      grossHours: Math.round((grossMin / 60) * 100) / 100,
-      netHours: Math.round((grossMin / 60) * 100) / 100,
-      extraHours: 0
-    };
-  }
-  if (grossMin < FULL_STORE_GROSS_MIN) {
-    const netMin = Math.min(STANDARD_DAY_NET_MIN, grossMin - LUNCH_BREAK_MIN);
-    return {
-      grossMin,
-      lunchMin: LUNCH_BREAK_MIN,
-      netMin,
-      extraMin: 0,
-      grossHours: Math.round((grossMin / 60) * 100) / 100,
-      netHours: Math.round((netMin / 60) * 100) / 100,
-      extraHours: 0
-    };
-  }
-  const extraMin = grossMin - FULL_STORE_GROSS_MIN;
-  const netMin = STANDARD_DAY_NET_MIN + extraMin;
+  const lunchMin = grossMin >= LUNCH_MIN_SHIFT_MIN ? LUNCH_BREAK_MIN : 0;
+  const netMin = Math.max(0, grossMin - lunchMin);
+  const extraMin = Math.max(0, netMin - STANDARD_DAY_NET_MIN);
   return {
     grossMin,
-    lunchMin: FULL_STORE_GROSS_MIN - STANDARD_DAY_NET_MIN,
+    lunchMin,
     netMin,
     extraMin,
     grossHours: Math.round((grossMin / 60) * 100) / 100,
@@ -2445,8 +2405,8 @@ function renderAdminNomina() {
       const range = getEmployeeShiftRangeMin(code, iso, isBC, shift);
       if (!range) continue;
 
-      // Jornada estándar de 8 h netas: BC 8–6 / PCV 9–7 / 10–8 y turnos 8 h = 8 h netas (0 h extra); exceso sobre 10 h brutas = extra
-      const m = calcShiftMinutes(range.startMin, range.endMin, shift?.type);
+      // Opción B: resta automática de 1 h de almuerzo en turnos >= 6 h; todo exceso sobre 8 h netas es hora extra
+      const m = calcShiftMinutes(range.startMin, range.endMin);
       totalNetMin += m.netMin;
       if (m.extraMin > 0) {
         totalExtraMin += m.extraMin;
@@ -2532,7 +2492,7 @@ function renderAdminNomina() {
               <span style="color:#666;font-size:11px;margin-left:2px">de ${totalDays}</span>
             </span>
           </div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas netas</span><span id="nom-hours-${code}" style="font-weight:500">${fmtNominaNum(r.totalHours)} h</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas netas <span style="font-size:10px;color:#94a3b8">(−1h almuerzo)</span></span><span id="nom-hours-${code}" style="font-weight:500">${fmtNominaNum(r.totalHours)} h</span></div>
           ${hasExtras ? `
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Horas extra</span><span style="font-weight:500;color:#b45309">${r.extraDays} h extra</span></div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
