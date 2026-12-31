@@ -384,7 +384,76 @@ let EMPLOYEES = Object.fromEntries(
   Object.entries(EMPLOYEES_BASE).map(([k,v]) => [k, {...v, name: customNames[k] || v.name}])
 );
 
-// Horarios especiales PCV
+// ═══════════════════════════════════════════════
+// FECHAS (-04:00 VENEZUELA) Y HORARIOS EN MINUTOS 24H
+// ═══════════════════════════════════════════════
+const DAY_MS = 86400000;
+const LUNCH_BREAK_MIN = 60;        // 1 hora de almuerzo descontada automáticamente
+const LUNCH_MIN_SHIFT_MIN = 360;   // No descontar almuerzo en turnos cortos (< 6 h)
+const STANDARD_DAY_NET_MIN = 480;  // Jornada estándar: 8 horas netas por día (Opción B)
+
+function parseDateVE(dateStr) {
+  return new Date(`${dateStr}T00:00:00-04:00`);
+}
+
+function getDowVE(dateStr) {
+  return parseDateVE(dateStr).getDay(); // 0=Dom, 1=Lun, ..., 6=Sáb
+}
+
+function diffDaysVE(dateA, dateB) {
+  const [yA, mA, dA] = dateA.split('-').map(Number);
+  const [yB, mB, dB] = dateB.split('-').map(Number);
+  return Math.round((Date.UTC(yA, mA - 1, dA) - Date.UTC(yB, mB - 1, dB)) / DAY_MS);
+}
+
+function addDaysISO(dateStr, delta) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+function formatMin12h(totalMin) {
+  const h24 = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  const mm = String(m).padStart(2, '0');
+  if (h24 === 12 && m === 0) return '12:00 m.';
+  if (h24 === 0) return `12:${mm} a.m.`;
+  if (h24 < 12) return `${h24}:${mm} a.m.`;
+  if (h24 === 12) return `12:${mm} p.m.`;
+  return `${h24 - 12}:${mm} p.m.`;
+}
+
+function formatRange12h(startMin, endMin) {
+  return `${formatMin12h(startMin)} – ${formatMin12h(endMin)}`;
+}
+
+// Calcula horas brutas, almuerzo, horas netas y horas extra en minutos (formato 24h, Opción B)
+function calcShiftMinutes(startMin, endMin) {
+  const grossMin = Math.max(0, endMin - startMin);
+  const lunchMin = grossMin >= LUNCH_MIN_SHIFT_MIN ? LUNCH_BREAK_MIN : 0;
+  const netMin = Math.max(0, grossMin - lunchMin);
+  const extraMin = Math.max(0, netMin - STANDARD_DAY_NET_MIN);
+  return {
+    grossMin,
+    lunchMin,
+    netMin,
+    extraMin,
+    grossHours: Math.round((grossMin / 60) * 100) / 100,
+    netHours: Math.round((netMin / 60) * 100) / 100,
+    extraHours: Math.round((extraMin / 60) * 100) / 100
+  };
+}
+
+// Prioridad estricta de fechas:
+// 1) Feriados con cierre total: 25/12 (Navidad) y 01/01 (Año Nuevo) — ambas sedes cerradas
+// 2) Excepciones de calendario (eventos nov, 01/12–20/12 V–D 10–22, 21/12–23/12 10–22, 24/12 y 31/12 10–17 con BC cerrado)
+// 3) Horario regular (y desde 26/12/2026): BC L–V 08:00–18:00; PCV L–J 09:00–19:00, V–D 09:00–20:00
+function isHolidayDate(dateStr) {
+  const mmdd = dateStr.slice(5);
+  return mmdd === '12-25' || mmdd === '01-01';
+}
+
+// Eventos y metadatos puntuales
 const SPECIAL_HOURS = {
   '2026-11-15': { pcv: '10:00 a.m. – 10:00 p.m.', event: 'Encendido de Navidad', bc: null },
   '2026-11-27': { pcv: '10:00 a.m. – 10:00 p.m.', event: 'Black Friday', bc: null },
@@ -400,37 +469,59 @@ const SPECIAL_HOURS = {
   '2026-12-21': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-22': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-23': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
-  '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
-  '2026-12-25': { pcv: null, bc: null, holiday: true },
-  '2026-12-26': { pcv: '10:00 a.m. – 8:00 p.m.', bc: null },
-  '2026-12-27': { pcv: '10:00 a.m. – 8:00 p.m.', bc: null },
-  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', bc: null, bcClosed: true },
-  '2027-01-01': { pcv: null, bc: null, holiday: true }
+  '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
+  '2026-12-25': { pcv: null, bc: null, holiday: true, event: 'Navidad' },
+  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true },
+  '2027-01-01': { pcv: null, bc: null, holiday: true, event: 'Año Nuevo' },
+  '2027-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
+  '2027-12-25': { pcv: null, bc: null, holiday: true, event: 'Navidad' },
+  '2027-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true }
 };
 
-// Horarios habituales PCV
-function getPCVHours(dateStr) {
-  const d = new Date(dateStr + 'T12:00:00');
-  const dow = d.getDay(); // 0=dom,1=lun,...,6=sab
-  if (SPECIAL_HOURS[dateStr]) {
-    if (SPECIAL_HOURS[dateStr].holiday) return null;
-    return SPECIAL_HOURS[dateStr].pcv;
+function getPCVRangeMin(dateStr) {
+  // 1) Feriados de cierre total
+  if (isHolidayDate(dateStr)) return null;
+  const dow = getDowVE(dateStr); // 0=Dom, 1=Lun, ..., 6=Sáb
+  const mmdd = dateStr.slice(5);
+  // 2) Excepciones puntuales y de diciembre
+  if (dateStr === '2026-11-15' || dateStr === '2026-11-27') return { startMin: 600, endMin: 1320 }; // 10:00–22:00
+  if (mmdd === '12-24' || mmdd === '12-31') return { startMin: 600, endMin: 1020 }; // 10:00–17:00
+  if (dateStr >= '2026-12-21' && dateStr <= '2026-12-23') return { startMin: 600, endMin: 1320 }; // 10:00–22:00
+  if (dateStr >= '2026-12-01' && dateStr <= '2026-12-20') {
+    if (dow === 5 || dow === 6 || dow === 0) return { startMin: 600, endMin: 1320 }; // V–D 10:00–22:00
+    return { startMin: 540, endMin: 1140 }; // L–J 09:00–19:00
   }
-  if (dow >= 5 || dow === 0) return '9:00 a.m. – 8:00 p.m.'; // vie-dom
-  return '9:00 a.m. – 7:00 p.m.'; // lun-jue
+  // 3) Horario regular (y desde el 26/12/2026)
+  if (dow === 5 || dow === 6 || dow === 0) return { startMin: 540, endMin: 1200 }; // V–D 09:00–20:00
+  return { startMin: 540, endMin: 1140 }; // L–J 09:00–19:00
+}
+
+function getBCRangeMin(dateStr) {
+  // 1) Feriados de cierre total
+  if (isHolidayDate(dateStr)) return null;
+  const dow = getDowVE(dateStr);
+  // Sábado y Domingo cerrado
+  if (dow === 0 || dow === 6) return null;
+  // 2) Excepciones de cierre BC (24/12 y 31/12)
+  const mmdd = dateStr.slice(5);
+  if (mmdd === '12-24' || mmdd === '12-31') return null;
+  // 3) Horario regular BC: estrictamente Lun–Vie 08:00–18:00
+  return { startMin: 480, endMin: 1080 };
+}
+
+function getPCVHours(dateStr) {
+  const r = getPCVRangeMin(dateStr);
+  return r ? formatRange12h(r.startMin, r.endMin) : null;
 }
 
 function getBCHours(dateStr) {
-  const dow = new Date(dateStr + 'T12:00:00').getDay();
-  const special = SPECIAL_HOURS[dateStr];
-  if (special?.holiday || special?.bcClosed || dow === 0 || dow === 6) return null;
-  return special?.bc || '8:00 a.m. – 6:00 p.m.';
+  const r = getBCRangeMin(dateStr);
+  return r ? formatRange12h(r.startMin, r.endMin) : null;
 }
 
 const ROTATION_START = '2026-11-30';
 const SCHEDULE_START = '2026-11-01';
 const SCHEDULE_END = '2027-12-31';
-const DAY_MS = 86400000;
 const CYCLE_DAY_ONE = {
   C1: '2026-11-30',
   C3: '2026-11-28',
@@ -480,6 +571,15 @@ const ESQUEMA_5X2_OFF = {
   C1: new Set([2, 4, 8, 12, 13]),
   C3: new Set([1, 5, 6, 9, 11])
 };
+// Día fijo semanal en Bello Campo (Lun–Vie) para cada barista a partir del 4 ene 2027 (cuando se incorpora Samuel).
+// Cada día fijo garantiza que el barista siempre trabaja ese día en ambas semanas del ciclo (cero choques con libres).
+const FIXED_BC_BARISTA_BY_DOW = {
+  1: 'B2', // Lunes: Maikol Ruiz
+  2: 'B4', // Martes: Argenis Torreyes
+  3: 'SA', // Miércoles: Samuel Cubero
+  4: 'B3', // Jueves: Ray Minda
+  5: 'B1'  // Viernes: Susanna Rey
+};
 // Excepciones puntuales de trabajo obligatorio (Maikol trabaja sáb 19 dic; Susanna día extra mié 23 dic)
 const FORCE_WORK_DAYS = {
   '2026-12-19': ['B2'],
@@ -494,21 +594,21 @@ function cycleWorkDay(code, dateStr) {
   if (FORCE_OFF_DAYS[dateStr]?.includes(code)) return false;
   if (FORCE_WORK_DAYS[dateStr]?.includes(code)) return true;
   if (dateStr >= ESQUEMA_5X2_START && code in ESQUEMA_5X2_OFF) {
-    const days = Math.round((Date.parse(dateStr) - Date.parse(ESQUEMA_5X2_ANCHOR)) / DAY_MS);
+    const days = diffDaysVE(dateStr, ESQUEMA_5X2_ANCHOR);
     const idx = ((days % 14) + 14) % 14;
     return !ESQUEMA_5X2_OFF[code].has(idx);
   }
   if (dateStr < NEW_CYCLE_START) {
-    const days = (Date.parse(dateStr) - Date.parse(CYCLE_DAY_ONE[code])) / DAY_MS;
+    const days = diffDaysVE(dateStr, CYCLE_DAY_ONE[code]);
     return ((days % 6) + 6) % 6 < 4;
   }
   if (code in BARISTA_56_SHIFT) {
-    const days = Math.round((Date.parse(dateStr) - Date.parse(BARISTA_56_ANCHOR)) / DAY_MS);
+    const days = diffDaysVE(dateStr, BARISTA_56_ANCHOR);
     const idx = ((days + BARISTA_56_SHIFT[code]) % 56 + 56) % 56;
     return BARISTA_56_OFF[idx] === 0;
   }
   const cashierAnchor = (dateStr >= CASHIER_DEC26_START) ? CASHIER_DEC26_DAY_ONE[code] : NEW_CASHIER_DAY_ONE[code];
-  const days = Math.round((Date.parse(dateStr) - Date.parse(cashierAnchor)) / DAY_MS);
+  const days = diffDaysVE(dateStr, cashierAnchor);
   return ((days % 6) + 6) % 6 < 4;
 }
 
@@ -557,39 +657,47 @@ function buildSchedule() {
   const openBal = { B1: 0, B2: 0, B3: 0, B4: 0, SA: 0, C1: 0, C3: 0 };
 
   function getPCVShiftTemplates(dateStr) {
-    const dow = new Date(dateStr + 'T12:00:00').getDay();
+    const dow = getDowVE(dateStr);
     const isFriSun = (dow === 5 || dow === 6 || dow === 0);
     return {
-      apertura: { type: 'apertura', label: 'Apertura (8 h)', short: '☀️ 9–5', compact: '9–5', hours: '9:00 a.m. – 5:00 p.m.' },
+      apertura: { type: 'apertura', label: 'Apertura (8 h)', short: '☀️ 9–5', compact: '9–5', hours: '9:00 a.m. – 5:00 p.m.', startMin: 540, endMin: 1020 },
       cierre: isFriSun
-        ? { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 12–8', compact: '12–8', hours: '12:00 m. – 8:00 p.m.' }
-        : { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 11–7', compact: '11–7', hours: '11:00 a.m. – 7:00 p.m.' },
+        ? { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 12–8', compact: '12–8', hours: '12:00 m. – 8:00 p.m.', startMin: 720, endMin: 1200 }
+        : { type: 'cierre', label: 'Cierre (8 h)', short: '🌙 11–7', compact: '11–7', hours: '11:00 a.m. – 7:00 p.m.', startMin: 660, endMin: 1140 },
       completo: isFriSun
-        ? { type: 'completo', label: 'Jornada completa', short: '⏰ 9–8', compact: '9–8', hours: '9:00 a.m. – 8:00 p.m.' }
-        : { type: 'completo', label: 'Jornada completa', short: '⏰ 9–7', compact: '9–7', hours: '9:00 a.m. – 7:00 p.m.' }
+        ? { type: 'completo', label: 'Jornada completa', short: '⏰ 9–8', compact: '9–8', hours: '9:00 a.m. – 8:00 p.m.', startMin: 540, endMin: 1200 }
+        : { type: 'completo', label: 'Jornada completa', short: '⏰ 9–7', compact: '9–7', hours: '9:00 a.m. – 7:00 p.m.', startMin: 540, endMin: 1140 }
     };
   }
 
-  for (let time = Date.parse(ROTATION_START); time <= Date.parse(SCHEDULE_END); time += DAY_MS) {
-    const dateStr = new Date(time).toISOString().slice(0, 10);
-    if (SPECIAL_HOURS[dateStr]?.holiday) {
+  for (let dateStr = ROTATION_START; dateStr <= SCHEDULE_END; dateStr = addDaysISO(dateStr, 1)) {
+    // 1) Feriados de cierre total (25/12 y 01/01)
+    if (isHolidayDate(dateStr) || SPECIAL_HOURS[dateStr]?.holiday) {
       schedule[dateStr] = { holiday: true };
       continue;
     }
-    const bcOpen = getBCHours(dateStr) !== null;
+    const dow = getDowVE(dateStr);
+    const bcOpen = getBCRangeMin(dateStr) !== null;
     if (dateStr === SAMUEL_START && !bcQueue.includes('SA')) bcQueue.push('SA');
-    // C2 cubre BC en su horario de apertura y descansa los fines de semana.
+    // Excepción fija — Dayana (C2): estrictamente Lun–Vie en BC y descansa siempre Sáb–Dom (fuera de rotaciones)
     const workCashiers = CASHIERS.filter(code => code === 'C2' ? bcOpen : cycleWorkDay(code, dateStr));
     const activeBaristas = BARISTAS.filter(code => !EMPLOYEES_BASE[code].startDate || dateStr >= EMPLOYEES_BASE[code].startDate);
     const workBaristas = activeBaristas.filter(code => cycleWorkDay(code, dateStr));
-    const isDec10pm = dateStr >= NEW_CYCLE_START && dateStr < SHIFT_2_START && SPECIAL_HOURS[dateStr]?.pcv === '10:00 a.m. – 10:00 p.m.';
+    const pcvRange = getPCVRangeMin(dateStr);
+    const isDec10pm = dateStr >= NEW_CYCLE_START && dateStr < SHIFT_2_START && pcvRange && pcvRange.startMin === 600 && pcvRange.endMin === 1320;
 
     const FORCE_BC_BARISTA = { '2026-12-23': 'B4' };
-    let bcBarista = bcOpen
-      ? ((FORCE_BC_BARISTA[dateStr] && workBaristas.includes(FORCE_BC_BARISTA[dateStr]))
-          ? FORCE_BC_BARISTA[dateStr]
-          : bcQueue.find(code => workBaristas.includes(code)))
-      : null;
+    let bcBarista = null;
+    if (bcOpen) {
+      if (FORCE_BC_BARISTA[dateStr] && workBaristas.includes(FORCE_BC_BARISTA[dateStr])) {
+        bcBarista = FORCE_BC_BARISTA[dateStr];
+      } else if (dateStr >= SAMUEL_START && FIXED_BC_BARISTA_BY_DOW[dow] && workBaristas.includes(FIXED_BC_BARISTA_BY_DOW[dow])) {
+        // Día fijo semanal en Bello Campo para cada barista (Lun–Vie)
+        bcBarista = FIXED_BC_BARISTA_BY_DOW[dow];
+      } else {
+        bcBarista = bcQueue.find(code => workBaristas.includes(code)) || null;
+      }
+    }
     // En noches navideñas de cierre 10:00 p.m. (dic 2026), asegurar que al menos 1 barista en PCV pueda cerrar a las 10:00 p.m. (Susanna o Argenis), salvo asignación manual
     if (bcOpen && isDec10pm && bcBarista && !FORCE_BC_BARISTA[dateStr]) {
       const remainingPCV = workBaristas.filter(c => c !== bcBarista);
@@ -598,7 +706,7 @@ function buildSchedule() {
         if (altBC) bcBarista = altBC;
       }
     }
-    if (bcBarista) bcQueue.push(...bcQueue.splice(bcQueue.indexOf(bcBarista), 1));
+    if (bcBarista && dateStr < SAMUEL_START) bcQueue.push(...bcQueue.splice(bcQueue.indexOf(bcBarista), 1));
 
     const pcvCArr = workCashiers.filter(code => EMPLOYEES_BASE[code].sedeFija === 'PCV');
     const pcvB = workBaristas.filter(code => code !== bcBarista);
@@ -609,16 +717,17 @@ function buildSchedule() {
       pcvShifts = {};
       pcvB.forEach(c => {
         pcvShifts[c] = NO_LATE_CLOSE_DEC.has(c)
-          ? { type: 'early_8pm', label: 'Sale 8:00 p.m.', short: '🕗 10–8', compact: '10–8', hours: '10:00 a.m. – 8:00 p.m.' }
-          : { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.' };
+          ? { type: 'early_8pm', label: 'Sale 8:00 p.m.', short: '🕗 10–8', compact: '10–8', hours: '10:00 a.m. – 8:00 p.m.', startMin: 600, endMin: 1200 }
+          : { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.', startMin: 600, endMin: 1320 };
       });
       pcvCArr.forEach(c => {
-        pcvShifts[c] = { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.' };
+        pcvShifts[c] = { type: 'cierre_10pm', label: 'Cierre 10:00 p.m.', short: '🌙 10–10', compact: '10–10', hours: '10:00 a.m. – 10:00 p.m.', startMin: 600, endMin: 1320 };
       });
     }
 
-    // A partir del 4 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2).
-    if (dateStr >= SHIFT_2_START && !SPECIAL_HOURS[dateStr]?.pcv) {
+    // A partir del 4 de enero de 2027: 2 turnos de 8 h en PCV (baristas siempre; cajeras cuando coinciden 2), salvo horarios reducidos (24/12, 31/12).
+    const isReducedDay = dateStr.endsWith('-12-24') || dateStr.endsWith('-12-31');
+    if (dateStr >= SHIFT_2_START && !isReducedDay) {
       const tpl = getPCVShiftTemplates(dateStr);
       pcvShifts = {};
       if (pcvB.length >= 2) {
@@ -731,17 +840,19 @@ function todayISO() {
 }
 
 function formatDate(dateStr) {
-  const d = new Date(dateStr + 'T12:00:00');
+  const [y, m, day] = dateStr.split('-').map(Number);
+  const dow = getDowVE(dateStr);
   const days = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
   const months = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-  return `${days[d.getDay()]}, ${d.getDate()} de ${months[d.getMonth()]} de ${d.getFullYear()}`;
+  return `${days[dow]}, ${day} de ${months[m - 1]} de ${y}`;
 }
 
 function formatDateShort(dateStr) {
-  const d = new Date(dateStr + 'T12:00:00');
+  const [, m, day] = dateStr.split('-').map(Number);
+  const dow = getDowVE(dateStr);
   const days = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
   const months = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-  return `${days[d.getDay()]} ${d.getDate()} ${months[d.getMonth()]}`;
+  return `${days[dow]} ${day} ${months[m - 1]}`;
 }
 
 function getEmployeeStatusOnDate(empCode, dateStr) {
@@ -854,10 +965,9 @@ let REF_TODAY = getActiveTodayISO();
 // STATE
 // ═══════════════════════════════════════════════
 function getMondayOfWeek(dateStr) {
-  const d = new Date(dateStr + 'T12:00:00');
-  const dow = d.getDay();
-  d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
-  return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  const dow = getDowVE(dateStr);
+  const offset = dow === 0 ? -6 : -(dow - 1);
+  return addDaysISO(dateStr, offset);
 }
 
 let state = {
@@ -2263,60 +2373,48 @@ function renderAdminNomina() {
     ✏️ Puedes editar <strong>Días trabajados</strong> (días adicionales a 15 €; faltas prorrateadas en Bs) y <strong>Cash quincena</strong> (compensa 1:1 en Bs). Los ajustes se guardan por quincena.
   </div>`;
 
-  // ── Calcular días del período ────────────────────────────────────
+  // ── Calcular días del período (hora local Venezuela -04:00, cálculo en minutos 24h) ──
   function getDayInfo(year, month, day) {
-    const date = new Date(year, month - 1, day);
-    return { dow: date.getDay(), iso: `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}` };
+    const iso = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    return { dow: getDowVE(iso), iso };
   }
 
-  // ── Reglas especiales diciembre 2026 ────────────────────────────
-  const DEC2026_EXTENDED = new Set([4,5,6,11,12,13,18,19,20,21,22,23]);
-  const DEC2026_NO_EXTRA = new Set([24,25,26,27,31]);
-
-  function getExtraHours(year, month, day, dow, empCode, shift, isBC) {
-    // Bello Campo opera siempre 8:00 a.m. – 6:00 p.m. (10 h, sin horario extendido de 10 p.m. ni hora extra de viernes)
-    if (isBC) return 0;
-    // En PCV con turnos de 8 h (Apertura/Cierre desde 4 ene 2027) no hay horas extra
-    if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
-    if (year >= 2027) {
-      if (!shift || shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
-      return 0;
+  // Devuelve el rango exacto en minutos 24h (startMin, endMin) del empleado en esa fecha
+  function getEmployeeShiftRangeMin(code, iso, isBC, shift) {
+    if (shift && typeof shift.startMin === 'number' && typeof shift.endMin === 'number') {
+      return { startMin: shift.startMin, endMin: shift.endMin };
     }
-    if (year === 2026 && month === 12) {
-      if (DEC2026_NO_EXTRA.has(day)) return 0;
-      if (DEC2026_EXTENDED.has(day)) {
-        if (shift && shift.type === 'early_8pm') return 0;
-        return 2;
-      }
-      return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
-    }
-    return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
+    if (isBC) return getBCRangeMin(iso);
+    return getPCVRangeMin(iso);
   }
 
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
-    let worked = 0, totalHours = 0, extraHoursTotal = 0;
+    let worked = 0, totalNetMin = 0, totalExtraMin = 0;
     const extraDaysList = [];
+    const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 
     for (let d = fromDay; d <= toDay; d++) {
       const { dow, iso } = getDayInfo(year, month, d);
+      if (isHolidayDate(iso)) continue; // Feriados cierre total (25/12, 01/01): sin turnos ni faltas
       const st = getEmployeeStatusOnDate(code, iso);
-      const didWork = st.status === 'work';
+      if (st.status !== 'work') continue;
 
-      if (didWork) {
-        worked++;
-        const isBC = !!(st.sede && st.sede.includes('Bello'));
-        const shift = getEmployeeShift(code, iso);
-        const dayHours = (shift && (shift.type === 'apertura' || shift.type === 'cierre')) ? 8 : 10;
-        totalHours += dayHours;
-        const eh = getExtraHours(year, month, d, dow, code, shift, isBC);
-        if (eh > 0) {
-          extraHoursTotal += eh;
-          const dayNames = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-          const label = eh === 2 ? `${d}/${month} ${dayNames[dow]}(+2h)` : `${d}/${month} ${dayNames[dow]}`;
-          extraDaysList.push(label);
-        }
+      worked++;
+      const isBC = !!(st.sede && st.sede.includes('Bello'));
+      const shift = getEmployeeShift(code, iso);
+      const range = getEmployeeShiftRangeMin(code, iso, isBC, shift);
+      if (!range) continue;
+
+      // Opción B: resta automática de 1 h de almuerzo en turnos >= 6 h; todo exceso sobre 8 h netas es hora extra
+      const m = calcShiftMinutes(range.startMin, range.endMin);
+      totalNetMin += m.netMin;
+      if (m.extraMin > 0) {
+        totalExtraMin += m.extraMin;
+        extraDaysList.push(`${d}/${month} ${dayNames[dow]}(+${fmtNominaNum(m.extraHours)}h)`);
       }
     }
+    const totalHours = Math.round((totalNetMin / 60) * 100) / 100;
+    const extraHoursTotal = Math.round((totalExtraMin / 60) * 100) / 100;
     return { worked, totalHours, extraDays: extraHoursTotal, extraDaysList };
   }
 
@@ -2394,7 +2492,7 @@ function renderAdminNomina() {
               <span style="color:#666;font-size:11px;margin-left:2px">de ${totalDays}</span>
             </span>
           </div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span id="nom-hours-${code}" style="font-weight:500">${fmtNominaNum(r.totalHours)} h</span></div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas netas <span style="font-size:10px;color:#94a3b8">(−1h almuerzo)</span></span><span id="nom-hours-${code}" style="font-weight:500">${fmtNominaNum(r.totalHours)} h</span></div>
           ${hasExtras ? `
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Horas extra</span><span style="font-weight:500;color:#b45309">${r.extraDays} h extra</span></div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
@@ -2444,9 +2542,7 @@ const TRANSPORT_MIRANDA_CODES = ['C3', 'B1', 'B2', 'B3', 'B4', 'SA'];
 const TRANSPORT_FLAT_COST = 12;
 
 function offsetDate(dateStr, days) {
-  const d = new Date(dateStr + 'T12:00:00');
-  d.setDate(d.getDate() + days);
-  return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return addDaysISO(dateStr, days);
 }
 
 function getClosingHour(dateStr) {
