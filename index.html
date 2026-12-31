@@ -2017,6 +2017,8 @@ function fmtSignedEur(n) {
   return (r > 0 ? '+' : '−') + fmtNominaNum(Math.abs(r)) + ' €';
 }
 
+const EXTRA_DAY_RATE = 15; // Días adicionales se pagan a 15 € en Bs
+
 function calcNominaRow(code, base, periodId) {
   const pay = PAYROLL_CONFIG[code];
   const ov = nominaOverrides[periodId]?.[code] || {};
@@ -2032,7 +2034,8 @@ function calcNominaRow(code, base, periodId) {
   const totalHours = Math.max(0, Math.round((base.totalHours + workedDelta * avgHoursPerDay) * 10) / 10);
 
   const basePackage = pay.cash + pay.euros;
-  const dailyRate = base.worked > 0 ? (basePackage / base.worked) : (basePackage / 15);
+  const absentDayRate = base.worked > 0 ? (basePackage / base.worked) : (basePackage / 15);
+  const dailyRate = workedDelta > 0 ? EXTRA_DAY_RATE : absentDayRate;
   const daysAdjustEuros = Math.round((workedDelta * dailyRate) * 100) / 100;
 
   // Cash editado compensa 1 a 1 en "En Bs (euros fijo)" para mantener el paquete quincenal
@@ -2119,7 +2122,9 @@ function refreshNominaDOM(periodId, focusCode) {
           const signD = r.workedDelta > 0 ? '+' : '−';
           const absD = fmtNominaNum(Math.abs(r.workedDelta));
           const col = r.daysAdjustEuros >= 0 ? '#15803d' : '#dc2626';
-          adjLblEl.textContent = `Ajuste días (${signD}${absD} d × ${fmtNominaNum(r.dailyRate)} €)`;
+          adjLblEl.textContent = r.workedDelta > 0
+            ? `Días adicionales (+${absD} d × ${fmtNominaNum(r.dailyRate)} €)`
+            : `Descuento días (−${absD} d × ${fmtNominaNum(r.dailyRate)} €)`;
           adjLblEl.style.color = col;
           adjValEl.textContent = fmtSignedEur(r.daysAdjustEuros);
           adjValEl.style.color = col;
@@ -2253,7 +2258,7 @@ function renderAdminNomina() {
     <button class="btn btn-green" onclick="state.nominaPeriod=getCurrentPeriodId(REF_TODAY);renderPage('admin')">Actual</button>
   </div>
   <div style="font-size:11px;color:#64748b;margin-bottom:12px">
-    ✏️ Puedes editar <strong>Días trabajados</strong> (prorratea el paquete quincenal en Bs) y <strong>Cash quincena</strong> (compensa 1:1 en Bs). Los ajustes se guardan por quincena.
+    ✏️ Puedes editar <strong>Días trabajados</strong> (días adicionales a 15 €; faltas prorrateadas en Bs) y <strong>Cash quincena</strong> (compensa 1:1 en Bs). Los ajustes se guardan por quincena.
   </div>`;
 
   // ── Calcular días del período ────────────────────────────────────
@@ -2401,7 +2406,7 @@ function renderAdminNomina() {
           </div>
           <div id="nom-cash-note-${code}" style="display:${r.cashEdited ? 'block' : 'none'};text-align:right;font-size:10px;color:#92400e;margin-bottom:2px">${cashCompText}</div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs (euros fijo)</span><span id="nom-euros-base-${code}" style="font-weight:600">${fmtNominaNum(r.eurosBase)} €</span></div>
-          <div id="nom-days-adj-row-${code}" style="display:${r.workedEdited ? 'flex' : 'none'};justify-content:space-between;padding:3px 0;font-size:12px"><span id="nom-days-adj-lbl-${code}" style="color:${adjColor}">Ajuste días (${signD}${absD} d × ${fmtNominaNum(r.dailyRate)} €)</span><span id="nom-days-adj-val-${code}" style="font-weight:600;color:${adjColor}">${fmtSignedEur(r.daysAdjustEuros)}</span></div>
+          <div id="nom-days-adj-row-${code}" style="display:${r.workedEdited ? 'flex' : 'none'};justify-content:space-between;padding:3px 0;font-size:12px"><span id="nom-days-adj-lbl-${code}" style="color:${adjColor}">${r.workedDelta > 0 ? `Días adicionales (+${absD} d × ${fmtNominaNum(r.dailyRate)} €)` : `Descuento días (−${absD} d × ${fmtNominaNum(r.dailyRate)} €)`}</span><span id="nom-days-adj-val-${code}" style="font-weight:600;color:${adjColor}">${fmtSignedEur(r.daysAdjustEuros)}</span></div>
           ${hasExtras ? `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Extras en Bs</span><span style="font-weight:600;color:#b45309">+${fmtNominaNum(r.extraEuros)} €</span></div>` : ''}
           <div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:14px;font-weight:700;border-top:1px solid var(--border,#e5e7eb);margin-top:4px"><span>Total en Bs</span><span id="nom-total-bs-${code}" style="color:${r.eurosTotal < 0 ? '#dc2626' : '#1d4ed8'}">${fmtNominaNum(r.eurosTotal)} €</span></div>
         </div>
