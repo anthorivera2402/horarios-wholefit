@@ -197,6 +197,17 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 .admin-table th{background:#F8FAFC;padding:10px 12px;text-align:left;font-weight:600;color:var(--text-sec);border-bottom:2px solid var(--border);font-size:12px}
 .admin-table td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
 .admin-table tr:hover td{background:#F8FAFC}
+/* NÓMINA EDITABLE */
+.nom-edit-wrap{display:inline-flex;align-items:center;gap:4px}
+.nom-step-btn{width:24px;height:24px;border-radius:6px;border:1px solid var(--border);background:#F8FAFC;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1;font-family:inherit}
+.nom-step-btn:hover{border-color:var(--green);color:var(--green);background:var(--green-light)}
+.nom-input{width:52px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;font-weight:600;text-align:center;font-family:inherit;color:var(--text);background:#fff}
+.nom-input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 2px rgba(27,107,69,.15)}
+.nom-input.edited{border-color:#F59E0B;background:#FFFBEB}
+.nom-input-cash{width:68px;text-align:right}
+.nom-reset-btn{font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid #FCD34D;background:#FFFBEB;color:#92400E;font-weight:600;cursor:pointer;font-family:inherit}
+.nom-reset-btn:hover{background:#FEF3C7}
+.nom-edited-pill{font-size:10px;padding:2px 6px;border-radius:5px;background:#FEF3C7;color:#92400E;font-weight:600;margin-left:4px}
 /* DATE SELECTOR */
 .date-selector{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
 .date-selector select,.date-selector input{background:var(--white);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:14px;color:var(--text);font-family:inherit;cursor:pointer}
@@ -1963,19 +1974,240 @@ function closeModal(e) {
 }
 
 // ═══════════════════════════════════════════════
-// ADMIN: NÓMINA
+// ADMIN: NÓMINA (editable: días trabajados y cash)
 // ═══════════════════════════════════════════════
-function renderAdminNomina() {
-  // ── Estructura salarial ──────────────────────────────────────────
-  const PAYROLL = {
-    B1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
-    B2: { cash: 170, euros: 100, extraHour: 5, grupo: 'C' },
-    B3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
-    B4: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
-    C1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
-    C2: { cash: 220, euros: 100, extraHour: 5, grupo: 'B' },
-    C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+const PAYROLL_CONFIG = {
+  B1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  B2: { cash: 170, euros: 100, extraHour: 5, grupo: 'C' },
+  B3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  B4: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  C1: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+  C2: { cash: 220, euros: 100, extraHour: 5, grupo: 'B' },
+  C3: { cash: 75,  euros: 125, extraHour: 5, grupo: 'A' },
+};
+
+let nominaOverrides = (() => {
+  try { return JSON.parse(localStorage.getItem('wf_nomina_overrides') || '{}') || {}; }
+  catch (e) { return {}; }
+})();
+let _nominaCtx = null;
+
+function saveNominaOverrides() {
+  localStorage.setItem('wf_nomina_overrides', JSON.stringify(nominaOverrides));
+}
+
+function fmtNominaNum(n) {
+  let r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  if (Math.abs(r) < 0.005) r = 0;
+  return Number.isInteger(r) ? String(r) : r.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function fmtSignedEur(n) {
+  let r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  if (Math.abs(r) < 0.005) return '0 €';
+  return (r > 0 ? '+' : '−') + fmtNominaNum(Math.abs(r)) + ' €';
+}
+
+function calcNominaRow(code, base, periodId) {
+  const pay = PAYROLL_CONFIG[code];
+  const ov = nominaOverrides[periodId]?.[code] || {};
+  const hasWorkedOv = ov.worked !== undefined && ov.worked !== null && !isNaN(ov.worked);
+  const hasCashOv = ov.cash !== undefined && ov.cash !== null && !isNaN(ov.cash);
+
+  const worked = hasWorkedOv ? Math.max(0, Number(ov.worked)) : base.worked;
+  const cash = hasCashOv ? Math.max(0, Number(ov.cash)) : pay.cash;
+  const workedDelta = Math.round((worked - base.worked) * 100) / 100;
+  const cashDelta = Math.round((cash - pay.cash) * 100) / 100;
+
+  const avgHoursPerDay = base.worked > 0 ? (base.totalHours / base.worked) : 8;
+  const totalHours = Math.max(0, Math.round((base.totalHours + workedDelta * avgHoursPerDay) * 10) / 10);
+
+  const basePackage = pay.cash + pay.euros;
+  const dailyRate = base.worked > 0 ? (basePackage / base.worked) : (basePackage / 15);
+  const daysAdjustEuros = Math.round((workedDelta * dailyRate) * 100) / 100;
+
+  // Cash editado compensa 1 a 1 en "En Bs (euros fijo)" para mantener el paquete quincenal
+  const eurosBase = Math.round((basePackage - cash) * 100) / 100;
+  const extraEuros = Math.round((base.extraDays * pay.extraHour) * 100) / 100;
+  const eurosTotal = Math.round((eurosBase + extraEuros + daysAdjustEuros) * 100) / 100;
+
+  return {
+    baseWorked: base.worked,
+    worked,
+    workedDelta,
+    workedEdited: Math.abs(workedDelta) >= 0.005,
+    totalHours,
+    extraDays: base.extraDays,
+    extraDaysList: base.extraDaysList,
+    extraEuros,
+    baseCash: pay.cash,
+    cash,
+    cashDelta,
+    cashEdited: Math.abs(cashDelta) >= 0.005,
+    dailyRate,
+    daysAdjustEuros,
+    eurosBase,
+    eurosTotal,
+    isEdited: Math.abs(workedDelta) >= 0.005 || Math.abs(cashDelta) >= 0.005
   };
+}
+
+function setNominaOverride(periodId, code, field, numVal) {
+  if (!_nominaCtx || _nominaCtx.periodId !== periodId) return;
+  const base = _nominaCtx.baseMap[code];
+  const pay = PAYROLL_CONFIG[code];
+  if (!base || !pay) return;
+
+  if (!nominaOverrides[periodId]) nominaOverrides[periodId] = {};
+  if (!nominaOverrides[periodId][code]) nominaOverrides[periodId][code] = {};
+
+  const defaultVal = field === 'worked' ? base.worked : pay.cash;
+  if (numVal === null || isNaN(numVal) || Math.abs(numVal - defaultVal) < 0.005) {
+    delete nominaOverrides[periodId][code][field];
+  } else {
+    nominaOverrides[periodId][code][field] = Math.max(0, Math.round(numVal * 100) / 100);
+  }
+
+  if (Object.keys(nominaOverrides[periodId][code]).length === 0) delete nominaOverrides[periodId][code];
+  if (Object.keys(nominaOverrides[periodId]).length === 0) delete nominaOverrides[periodId];
+  saveNominaOverrides();
+}
+
+function refreshNominaDOM(periodId, focusCode) {
+  if (!_nominaCtx || _nominaCtx.periodId !== periodId) return;
+  let totalCash = 0, totalEurosBase = 0, totalDaysAdj = 0, totalEurosExtra = 0;
+
+  for (const code of _nominaCtx.codes) {
+    const r = calcNominaRow(code, _nominaCtx.baseMap[code], periodId);
+    totalCash += r.cash;
+    totalEurosBase += r.eurosBase;
+    totalDaysAdj += r.daysAdjustEuros;
+    totalEurosExtra += r.extraEuros;
+
+    if (!focusCode || focusCode === code) {
+      const hoursEl = document.getElementById('nom-hours-' + code);
+      if (hoursEl) hoursEl.textContent = `${fmtNominaNum(r.totalHours)} h`;
+
+      const eurosBaseEl = document.getElementById('nom-euros-base-' + code);
+      if (eurosBaseEl) eurosBaseEl.textContent = `${fmtNominaNum(r.eurosBase)} €`;
+
+      const cashNoteEl = document.getElementById('nom-cash-note-' + code);
+      if (cashNoteEl) {
+        if (r.cashEdited) {
+          const comp = -r.cashDelta;
+          cashNoteEl.textContent = `Habitual: $${fmtNominaNum(r.baseCash)} · compensa ${fmtSignedEur(comp)} en Bs`;
+          cashNoteEl.style.display = 'block';
+        } else {
+          cashNoteEl.style.display = 'none';
+        }
+      }
+
+      const adjRowEl = document.getElementById('nom-days-adj-row-' + code);
+      const adjLblEl = document.getElementById('nom-days-adj-lbl-' + code);
+      const adjValEl = document.getElementById('nom-days-adj-val-' + code);
+      if (adjRowEl && adjLblEl && adjValEl) {
+        if (r.workedEdited) {
+          const signD = r.workedDelta > 0 ? '+' : '−';
+          const absD = fmtNominaNum(Math.abs(r.workedDelta));
+          const col = r.daysAdjustEuros >= 0 ? '#15803d' : '#dc2626';
+          adjLblEl.textContent = `Ajuste días (${signD}${absD} d × ${fmtNominaNum(r.dailyRate)} €)`;
+          adjLblEl.style.color = col;
+          adjValEl.textContent = fmtSignedEur(r.daysAdjustEuros);
+          adjValEl.style.color = col;
+          adjRowEl.style.display = 'flex';
+        } else {
+          adjRowEl.style.display = 'none';
+        }
+      }
+
+      const totalBsEl = document.getElementById('nom-total-bs-' + code);
+      if (totalBsEl) {
+        totalBsEl.textContent = `${fmtNominaNum(r.eurosTotal)} €`;
+        totalBsEl.style.color = r.eurosTotal < 0 ? '#dc2626' : '#1d4ed8';
+      }
+
+      const workedInput = document.getElementById('nom-worked-' + code);
+      if (workedInput) workedInput.classList.toggle('edited', r.workedEdited);
+      const cashInput = document.getElementById('nom-cash-' + code);
+      if (cashInput) cashInput.classList.toggle('edited', r.cashEdited);
+    }
+  }
+
+  const sumCashEl = document.getElementById('nom-sum-cash');
+  if (sumCashEl) sumCashEl.textContent = `$${fmtNominaNum(totalCash)}`;
+  const sumBaseEl = document.getElementById('nom-sum-euros-base');
+  if (sumBaseEl) sumBaseEl.textContent = `${fmtNominaNum(totalEurosBase)} €`;
+  const sumAdjRow = document.getElementById('nom-sum-days-adj-row');
+  const sumAdjEl = document.getElementById('nom-sum-days-adj');
+  if (sumAdjRow && sumAdjEl) {
+    if (Math.abs(totalDaysAdj) >= 0.005) {
+      const col = totalDaysAdj >= 0 ? '#15803d' : '#dc2626';
+      sumAdjRow.style.display = 'flex';
+      sumAdjEl.textContent = fmtSignedEur(totalDaysAdj);
+      sumAdjEl.style.color = col;
+      sumAdjRow.firstElementChild.style.color = col;
+    } else {
+      sumAdjRow.style.display = 'none';
+    }
+  }
+  const sumExtEl = document.getElementById('nom-sum-euros-extra');
+  if (sumExtEl) sumExtEl.textContent = `+${fmtNominaNum(totalEurosExtra)} €`;
+  const sumTotalEl = document.getElementById('nom-sum-total-bs');
+  if (sumTotalEl) {
+    const grandBs = Math.round((totalEurosBase + totalDaysAdj + totalEurosExtra) * 100) / 100;
+    sumTotalEl.textContent = `${fmtNominaNum(grandBs)} €`;
+  }
+}
+
+function onNominaInput(periodId, code, field, rawVal) {
+  const trimmed = String(rawVal).trim();
+  const numVal = trimmed === '' ? 0 : parseFloat(trimmed);
+  if (isNaN(numVal)) return;
+  const clamped = field === 'worked' ? Math.min(31, Math.max(0, numVal)) : Math.max(0, numVal);
+  setNominaOverride(periodId, code, field, clamped);
+  refreshNominaDOM(periodId, code);
+}
+
+function onNominaChange(periodId, code, field, rawVal) {
+  const trimmed = String(rawVal).trim();
+  if (trimmed === '') {
+    setNominaOverride(periodId, code, field, null);
+  } else {
+    const numVal = parseFloat(trimmed);
+    const clamped = isNaN(numVal) ? null : (field === 'worked' ? Math.min(31, Math.max(0, numVal)) : Math.max(0, numVal));
+    setNominaOverride(periodId, code, field, clamped);
+  }
+  renderPage('admin');
+}
+
+function stepNominaField(periodId, code, field, delta) {
+  if (!_nominaCtx || _nominaCtx.periodId !== periodId) return;
+  const cur = calcNominaRow(code, _nominaCtx.baseMap[code], periodId);
+  const baseVal = field === 'worked' ? cur.worked : cur.cash;
+  const nextVal = field === 'worked' ? Math.min(31, Math.max(0, baseVal + delta)) : Math.max(0, baseVal + delta);
+  setNominaOverride(periodId, code, field, nextVal);
+  renderPage('admin');
+}
+
+function resetNominaEmployee(periodId, code) {
+  if (nominaOverrides[periodId]) {
+    delete nominaOverrides[periodId][code];
+    if (Object.keys(nominaOverrides[periodId]).length === 0) delete nominaOverrides[periodId];
+    saveNominaOverrides();
+  }
+  renderPage('admin');
+}
+
+function resetNominaPeriod(periodId) {
+  if (nominaOverrides[periodId]) {
+    delete nominaOverrides[periodId];
+    saveNominaOverrides();
+  }
+  renderPage('admin');
+}
+
+function renderAdminNomina() {
+  const PAYROLL = PAYROLL_CONFIG;
 
   // ── Generar todas las quincenas desde Nov 2026 hasta Dic 2027 ────
   const monthNames = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -1997,14 +2229,22 @@ function renderAdminNomina() {
   const validSel = periods.find(p => p.id === state.nominaPeriod) ? state.nominaPeriod : currentPeriodId;
   state.nominaPeriod = validSel;
   const activePeriod = periods.find(p => p.id === validSel) || periods[0];
+  const periodId = activePeriod.id;
+  const hasPeriodOverrides = !!(nominaOverrides[periodId] && Object.keys(nominaOverrides[periodId]).length > 0);
 
-  let html = `<div class="section-title">💰 Nómina quincenal</div>
-  <div class="date-selector" style="margin-bottom:16px">
+  let html = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+    <div class="section-title" style="margin-bottom:0">💰 Nómina quincenal</div>
+    ${hasPeriodOverrides ? `<button class="nom-reset-btn" onclick="resetNominaPeriod('${periodId}')">↺ Restaurar quincena</button>` : ''}
+  </div>
+  <div class="date-selector" style="margin-bottom:10px">
     <select style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid var(--border,#ddd);font-size:14px"
       onchange="state.nominaPeriod=this.value;renderPage('admin')">
       ${periods.map(p=>`<option value="${p.id}" ${activePeriod.id===p.id?'selected':''}>${p.label}</option>`).join('')}
     </select>
     <button class="btn btn-green" onclick="state.nominaPeriod=getCurrentPeriodId(REF_TODAY);renderPage('admin')">Actual</button>
+  </div>
+  <div style="font-size:11px;color:#64748b;margin-bottom:12px">
+    ✏️ Puedes editar <strong>Días trabajados</strong> (prorratea el paquete quincenal en Bs) y <strong>Cash quincena</strong> (compensa 1:1 en Bs). Los ajustes se guardan por quincena.
   </div>`;
 
   // ── Calcular días del período ────────────────────────────────────
@@ -2014,37 +2254,28 @@ function renderAdminNomina() {
   }
 
   // ── Reglas especiales diciembre 2026 ────────────────────────────
-  // Días con horario extendido 10am–10pm → +2h extra (cualquier empleado que trabaje)
   const DEC2026_EXTENDED = new Set([4,5,6,11,12,13,18,19,20,21,22,23]);
-  // Días sin extra: 24 y 31 (horario reducido 10am–5pm, pago completo sin recargo)
-  //                25 (flexible)
   const DEC2026_NO_EXTRA = new Set([24,25,31]);
 
   function getExtraHours(year, month, day, dow, empCode, shift) {
-    // En turnos de 8 h (Apertura/Cierre en PCV desde el 26 dic 2026) no hay horas extra
     if (shift && (shift.type === 'apertura' || shift.type === 'cierre')) return 0;
     if (year >= 2027) {
       if (shift && shift.type === 'completo') return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
-      // BC (Dayana C2 o barista cubriendo BC Lun–Vie)
       return dow === 5 ? 1 : 0;
     }
-    // Diciembre 2026: reglas especiales
     if (year === 2026 && month === 12) {
       if (DEC2026_NO_EXTRA.has(day)) return 0;
       if (DEC2026_EXTENDED.has(day)) {
-        if (shift && shift.type === 'early_8pm') return 0; // sale 8:00 p.m. (10 h, sin 2h extra de cierre 10 p.m.)
-        return 2; // horario extendido = +2h
+        if (shift && shift.type === 'early_8pm') return 0;
+        return 2;
       }
-      // Resto de días de dic: regla normal Vie/Sáb/Dom
       if (empCode === 'C2') return dow === 5 ? 1 : 0;
       return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
     }
-    // Resto de meses 2026: regla estándar
     if (empCode === 'C2') return dow === 5 ? 1 : 0;
     return (dow === 5 || dow === 6 || dow === 0) ? 1 : 0;
   }
 
-  // Calcular trabajo real de cada empleado leyendo directamente del horario (misma fuente de verdad)
   function calcEmployeeRange(code, year, month, fromDay, toDay) {
     let worked = 0, totalHours = 0, extraHoursTotal = 0;
     const extraDaysList = [];
@@ -2075,7 +2306,7 @@ function renderAdminNomina() {
   const totalDays = toDay - fromDay + 1;
 
   // ── Totales globales ─────────────────────────────────────────────
-  let totalCash = 0, totalEurosBase = 0, totalEurosExtra = 0;
+  let totalCash = 0, totalEurosBase = 0, totalDaysAdj = 0, totalEurosExtra = 0;
 
   const codes = ['B1','B3','B4','C1','C3','C2','B2'];
   const groups = { A: ['B1','B3','B4','C1','C3'], B: ['C2'], C: ['B2'] };
@@ -2085,18 +2316,19 @@ function renderAdminNomina() {
     C: '👤 Grupo C — $340 cash · 200 € en Bs /mes',
   };
 
-  // ── Calcular todo primero ────────────────────────────────────────
+  // ── Calcular todo primero y guardar contexto para recálculo en vivo ─
+  const baseMap = {};
   const results = {};
   for (const code of codes) {
-    const pay = PAYROLL[code];
-    const { worked, totalHours, extraDays, extraDaysList } = calcEmployeeRange(code, year, month, fromDay, toDay);
-    const extraEuros = extraDays * pay.extraHour;
-    results[code] = { worked, totalHours, extraDays, extraDaysList, extraEuros,
-      cash: pay.cash, eurosBase: pay.euros, eurosTotal: pay.euros + extraEuros };
-    totalCash += pay.cash;
-    totalEurosBase += pay.euros;
-    totalEurosExtra += extraEuros;
+    baseMap[code] = calcEmployeeRange(code, year, month, fromDay, toDay);
+    const r = calcNominaRow(code, baseMap[code], periodId);
+    results[code] = r;
+    totalCash += r.cash;
+    totalEurosBase += r.eurosBase;
+    totalDaysAdj += r.daysAdjustEuros;
+    totalEurosExtra += r.extraEuros;
   }
+  _nominaCtx = { periodId, totalDays, codes, baseMap };
 
   // ── Renderizar tarjetas por grupo ────────────────────────────────
   for (const [grp, grpCodes] of Object.entries(groups)) {
@@ -2108,42 +2340,72 @@ function renderAdminNomina() {
       const color = emp.color;
       const initials = emp.name.substring(0, 2).toUpperCase();
       const hasExtras = r.extraDays > 0;
+      const adjColor = r.daysAdjustEuros >= 0 ? '#15803d' : '#dc2626';
+      const signD = r.workedDelta > 0 ? '+' : '−';
+      const absD = fmtNominaNum(Math.abs(r.workedDelta));
+      const cashCompText = r.cashEdited ? `Habitual: $${fmtNominaNum(r.baseCash)} · compensa ${fmtSignedEur(-r.cashDelta)} en Bs` : '';
 
       html += `
-      <div style="background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;margin-bottom:10px;overflow:hidden">
-        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px">
-          <div style="width:34px;height:34px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials}</div>
-          <div>
-            <div style="font-size:13px;font-weight:600">${emp.name} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span></div>
-            <div style="font-size:11px;color:#888">${emp.role}</div>
+      <div style="background:var(--card-bg,#fff);border:1px solid ${r.isEdited ? '#F59E0B' : 'var(--border,#e5e7eb)'};border-radius:12px;margin-bottom:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <div style="width:34px;height:34px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials}</div>
+            <div>
+              <div style="font-size:13px;font-weight:600">${emp.name} <span style="font-size:10px;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.07);color:#555;margin-left:4px">${code}</span>${r.isEdited ? `<span class="nom-edited-pill">Editado</span>` : ''}</div>
+              <div style="font-size:11px;color:#888">${emp.role} · prog. ${r.baseWorked} d</div>
+            </div>
           </div>
+          ${r.isEdited ? `<button class="nom-reset-btn" title="Restaurar valores originales" onclick="resetNominaEmployee('${periodId}','${code}')">↺</button>` : ''}
         </div>
         <div style="border-top:1px solid var(--border,#e5e7eb);padding:10px 14px">
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Días trabajados</span><span style="font-weight:500">${r.worked} de ${totalDays}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span style="font-weight:500">${r.totalHours} h</span></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:12px">
+            <span style="color:#666">Días trabajados</span>
+            <span class="nom-edit-wrap">
+              <button type="button" class="nom-step-btn" onclick="stepNominaField('${periodId}','${code}','worked',-1)" title="Restar 1 día">−</button>
+              <input id="nom-worked-${code}" class="nom-input${r.workedEdited ? ' edited' : ''}" type="number" min="0" max="31" step="0.5" value="${fmtNominaNum(r.worked)}"
+                oninput="onNominaInput('${periodId}','${code}','worked',this.value)"
+                onchange="onNominaChange('${periodId}','${code}','worked',this.value)" />
+              <button type="button" class="nom-step-btn" onclick="stepNominaField('${periodId}','${code}','worked',1)" title="Sumar 1 día">+</button>
+              <span style="color:#666;font-size:11px;margin-left:2px">de ${totalDays}</span>
+            </span>
+          </div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas totales</span><span id="nom-hours-${code}" style="font-weight:500">${fmtNominaNum(r.totalHours)} h</span></div>
           ${hasExtras ? `
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Horas extra</span><span style="font-weight:500;color:#b45309">${r.extraDays} h extra</span></div>
           <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px"><span style="color:#999;font-style:italic">Días: ${r.extraDaysList.join(', ')}</span></div>
           ` : `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Horas extra</span><span style="font-weight:500">—</span></div>`}
           <div style="height:1px;background:var(--border,#e5e7eb);margin:6px 0"></div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash quincena</span><span style="font-weight:600">$${r.cash}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs (euros fijo)</span><span style="font-weight:600">${r.eurosBase} €</span></div>
-          ${hasExtras ? `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Extras en Bs</span><span style="font-weight:600;color:#b45309">+${r.extraEuros} €</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:14px;font-weight:700;border-top:1px solid var(--border,#e5e7eb);margin-top:4px"><span>Total en Bs</span><span style="color:#1d4ed8">${r.eurosTotal} €</span></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:12px">
+            <span style="color:#666">Cash quincena</span>
+            <span class="nom-edit-wrap">
+              <span style="font-weight:700;color:#334155">$</span>
+              <input id="nom-cash-${code}" class="nom-input nom-input-cash${r.cashEdited ? ' edited' : ''}" type="number" min="0" step="1" value="${fmtNominaNum(r.cash)}"
+                oninput="onNominaInput('${periodId}','${code}','cash',this.value)"
+                onchange="onNominaChange('${periodId}','${code}','cash',this.value)" />
+            </span>
+          </div>
+          <div id="nom-cash-note-${code}" style="display:${r.cashEdited ? 'block' : 'none'};text-align:right;font-size:10px;color:#92400e;margin-bottom:2px">${cashCompText}</div>
+          <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs (euros fijo)</span><span id="nom-euros-base-${code}" style="font-weight:600">${fmtNominaNum(r.eurosBase)} €</span></div>
+          <div id="nom-days-adj-row-${code}" style="display:${r.workedEdited ? 'flex' : 'none'};justify-content:space-between;padding:3px 0;font-size:12px"><span id="nom-days-adj-lbl-${code}" style="color:${adjColor}">Ajuste días (${signD}${absD} d × ${fmtNominaNum(r.dailyRate)} €)</span><span id="nom-days-adj-val-${code}" style="font-weight:600;color:${adjColor}">${fmtSignedEur(r.daysAdjustEuros)}</span></div>
+          ${hasExtras ? `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">Extras en Bs</span><span style="font-weight:600;color:#b45309">+${fmtNominaNum(r.extraEuros)} €</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:14px;font-weight:700;border-top:1px solid var(--border,#e5e7eb);margin-top:4px"><span>Total en Bs</span><span id="nom-total-bs-${code}" style="color:${r.eurosTotal < 0 ? '#dc2626' : '#1d4ed8'}">${fmtNominaNum(r.eurosTotal)} €</span></div>
         </div>
       </div>`;
     }
   }
 
   // ── Resumen global ───────────────────────────────────────────────
+  const grandTotalBs = Math.round((totalEurosBase + totalDaysAdj + totalEurosExtra) * 100) / 100;
+  const sumAdjColor = totalDaysAdj >= 0 ? '#15803d' : '#dc2626';
   html += `
   <div style="background:var(--bg-secondary,#f8f9fa);border-radius:12px;padding:14px;margin-top:16px">
     <div style="font-size:13px;font-weight:600;color:#444;margin-bottom:10px">Resumen total a pagar</div>
-    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash total (7 empleados activos)</span><span style="font-weight:600">$${totalCash}</span></div>
-    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs — fijo quincena</span><span style="font-weight:600">${totalEurosBase} €</span></div>
-    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">En Bs — extras horas</span><span style="font-weight:600;color:#b45309">+${totalEurosExtra} €</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">Cash total (7 empleados activos)</span><span id="nom-sum-cash" style="font-weight:600">$${fmtNominaNum(totalCash)}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#666">En Bs — fijo quincena</span><span id="nom-sum-euros-base" style="font-weight:600">${fmtNominaNum(totalEurosBase)} €</span></div>
+    <div id="nom-sum-days-adj-row" style="display:${Math.abs(totalDaysAdj) >= 0.005 ? 'flex' : 'none'};justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:${sumAdjColor}">En Bs — ajuste días</span><span id="nom-sum-days-adj" style="font-weight:600;color:${sumAdjColor}">${fmtSignedEur(totalDaysAdj)}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:#b45309">En Bs — extras horas</span><span id="nom-sum-euros-extra" style="font-weight:600;color:#b45309">+${fmtNominaNum(totalEurosExtra)} €</span></div>
     <div style="height:1px;background:var(--border,#ddd);margin:8px 0"></div>
-    <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span style="color:#1d4ed8">${totalEurosBase + totalEurosExtra} €</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700"><span>Total en Bs</span><span id="nom-sum-total-bs" style="color:#1d4ed8">${fmtNominaNum(grandTotalBs)} €</span></div>
     <div style="font-size:11px;color:#999;margin-top:6px;font-style:italic">Samuel no incluido — pendiente de incorporar al horario</div>
   </div>`;
 
