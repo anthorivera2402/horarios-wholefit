@@ -469,13 +469,13 @@ const SPECIAL_HOURS = {
   '2026-12-21': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-22': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
   '2026-12-23': { pcv: '10:00 a.m. – 10:00 p.m.', bc: null },
-  '2026-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
+  '2026-12-24': { pcv: '9:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
   '2026-12-25': { pcv: null, bc: null, holiday: true, event: 'Navidad' },
-  '2026-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true },
+  '2026-12-31': { pcv: '9:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true },
   '2027-01-01': { pcv: null, bc: null, holiday: true, event: 'Año Nuevo' },
-  '2027-12-24': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
+  '2027-12-24': { pcv: '9:00 a.m. – 5:00 p.m.', event: 'Nochebuena', bc: null, bcClosed: true },
   '2027-12-25': { pcv: null, bc: null, holiday: true, event: 'Navidad' },
-  '2027-12-31': { pcv: '10:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true }
+  '2027-12-31': { pcv: '9:00 a.m. – 5:00 p.m.', event: 'Fin de Año', bc: null, bcClosed: true }
 };
 
 function getPCVRangeMin(dateStr) {
@@ -485,7 +485,7 @@ function getPCVRangeMin(dateStr) {
   const mmdd = dateStr.slice(5);
   // 2) Excepciones puntuales y de diciembre
   if (dateStr === '2026-11-15' || dateStr === '2026-11-27') return { startMin: 600, endMin: 1320 }; // 10:00–22:00
-  if (mmdd === '12-24' || mmdd === '12-31') return { startMin: 600, endMin: 1020 }; // 10:00–17:00
+  if (mmdd === '12-24' || mmdd === '12-31') return { startMin: 540, endMin: 1020 }; // 09:00–17:00
   if (dateStr >= '2026-12-21' && dateStr <= '2026-12-23') return { startMin: 600, endMin: 1320 }; // 10:00–22:00
   if (dateStr >= '2026-12-01' && dateStr <= '2026-12-20') {
     if (dow === 5 || dow === 6 || dow === 0) return { startMin: 600, endMin: 1320 }; // V–D 10:00–22:00
